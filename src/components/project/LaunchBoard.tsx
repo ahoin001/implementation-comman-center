@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useReducedMotion } from 'framer-motion'
-import { Check, ChevronDown, MessageSquare, Search } from 'lucide-react'
+import { format, isBefore, parseISO, startOfDay } from 'date-fns'
+import { Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 import { getActorEmail } from '@/lib/session'
 import type { LaunchTask, Profile, Project } from '@/types'
@@ -12,10 +13,16 @@ import {
   LAUNCH_STATUS_LABELS,
   isAlexTask,
   isLaunchDone,
-  isLaunchTracked,
   taskMatchesOwner,
   taskTeamRole,
 } from '@/lib/launchTemplate'
+import {
+  GROUP_STATE_LABELS,
+  rollupStatuses,
+  segmentOrder,
+  type GroupRollup,
+  type GroupState,
+} from '@/lib/taskRollup'
 import { cn } from '@/lib/utils'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Panel } from '@/components/ui/Panel'
@@ -24,9 +31,9 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { StatusPill, type StatusTone } from '@/components/ui/StatusPill'
 import { Select } from '@/components/ui/Select'
 import { DatePicker } from '@/components/ui/DatePicker'
+import { Avatar } from '@/components/ui/Avatar'
 import { LaunchPlanSheet } from '@/components/project/LaunchPlanSheet'
 import { TaskCommentThread } from '@/components/project/TaskCommentThread'
-import { taskMarkClass, taskStatusTriggerClass, taskTitleClass } from '@/components/project/taskGlance'
 
 type TaskScope = 'all' | 'open' | 'mine'
 type TaskOwner = 'any' | 'client' | 'webscribble'
@@ -40,9 +47,9 @@ const LAYOUT_KEY = 'icc-task-layout-v2'
 const ALEX_EMAIL = 'ahoin001@gmail.com'
 
 const LAYOUTS: { id: BoardLayout; label: string }[] = [
+  { id: 'alex', label: 'Alex' },
   { id: 'checklist', label: 'Checklist' },
   { id: 'plan', label: 'Plan' },
-  { id: 'alex', label: 'Alex' },
 ]
 
 function defaultLayout(): BoardLayout {
@@ -85,25 +92,26 @@ const STATUS_TONE: Record<LaunchTaskStatus, StatusTone> = {
   as_needed: 'warning',
 }
 
+const STATUS_ORDER: LaunchTaskStatus[] = ['not_started', 'in_progress', 'complete', 'na', 'as_needed']
+
 function cycleStatus(status: LaunchTaskStatus): LaunchTaskStatus {
   if (status === 'not_started') return 'in_progress'
   if (status === 'in_progress') return 'complete'
   return 'not_started'
 }
 
+type TaskPatch = {
+  status?: LaunchTaskStatus
+  dueDate?: string | null
+  assigneeId?: string | null
+  description?: string
+}
+
 interface LaunchBoardProps {
   project: Project
   profiles: Profile[]
   currentUserId: string | null
-  onUpdateTask: (
-    taskId: string,
-    patch: {
-      status?: LaunchTaskStatus
-      dueDate?: string | null
-      assigneeId?: string | null
-      description?: string
-    }
-  ) => void
+  onUpdateTask: (taskId: string, patch: TaskPatch) => void
   onAddComment: (taskId: string, body: string) => void
   onUpdateComment: (taskId: string, commentId: string, body: string) => void
   onDeleteComment: (taskId: string, commentId: string) => void
@@ -125,20 +133,28 @@ export function LaunchBoard({
   const [owner, setOwner] = useState<TaskOwner>('any')
   const [role, setRole] = useState<TaskRole>('any')
   const [query, setQuery] = useState('')
+  const [moreFilters, setMoreFilters] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [noteFocusId, setNoteFocusId] = useState<string | null>(null)
   const [openGroupKeys, setOpenGroupKeys] = useState<string[] | null>(null)
-  const listKey = `${project.id}:${phaseKey ?? 'all'}:${scope}:${owner}:${role}:${query}:${layout}`
+  const listKey = `${project.id}:${phaseKey ?? 'all'}:${scope}:${owner}:${role}:${layout}`
 
   const reduceMotion = useReducedMotion()
   const [boardVt, setBoardVt] = useState(false)
   const names = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile.displayName])), [profiles])
   const toggleOpen = useCallback((id: string) => {
+    setNoteFocusId(null)
     setOpenId((current) => (current === id ? null : id))
   }, [])
+  const openNote = useCallback((id: string) => {
+    setNoteFocusId(id)
+    setOpenId(id)
+  }, [])
+
+  const inLayout = (task: LaunchTask) => !task.legacy && (layout !== 'alex' || isAlexTask(task))
 
   const matches = (task: LaunchTask) => {
-    if (task.legacy) return false
-    if (layout === 'alex' && !isAlexTask(task)) return false
+    if (!inLayout(task)) return false
     if (phaseKey && task.phaseKey !== phaseKey) return false
     if (query && !task.title.toLowerCase().includes(query.trim().toLowerCase())) return false
     if (scope === 'open' && task.status !== 'not_started' && task.status !== 'in_progress') return false
@@ -150,44 +166,65 @@ export function LaunchBoard({
 
   const visible = tasks.filter(matches)
   const earlier = tasks.filter((task) => task.legacy)
-  const filtering = scope !== 'all' || owner !== 'any' || (layout !== 'alex' && role !== 'any') || phaseKey !== null || query.trim().length > 0
+  const extraFilters = owner !== 'any' || (layout !== 'alex' && role !== 'any')
+  const filtering = scope !== 'all' || extraFilters || phaseKey !== null || query.trim().length > 0
 
   const phaseTitle = (key: string) => LAUNCH_PHASES.find((phase) => phase.key === key)?.title
 
-  const shownGroups = LAUNCH_GROUPS.flatMap((group) => {
+  /** Rollups use the whole group in this layout, so filters never fake a "done". */
+  const groupSummaries = LAUNCH_GROUPS.flatMap((group) => {
+    const all = tasks.filter((task) => inLayout(task) && task.groupKey === group.key).sort((a, b) => a.sort - b.sort)
+    if (all.length === 0) return []
+    return [{ group, all, rollup: rollupStatuses(all.map((task) => task.status)) }]
+  })
+
+  const shownGroups = groupSummaries.flatMap(({ group, rollup }) => {
     if (phaseKey && group.phaseKey !== phaseKey) return []
     const rows = visible.filter((task) => task.groupKey === group.key).sort((a, b) => a.sort - b.sort)
     if (rows.length === 0) return []
-    const tracked = rows.filter((task) => isLaunchTracked(task.status))
-    const done = tracked.filter((task) => isLaunchDone(task.status)).length
-    return [{ group, rows, done, total: tracked.length }]
+    return [{ group, rows, rollup, done: rollup.done, total: rollup.total }]
   })
 
-  const isGroupOpen = (key: string, index: number) => {
-    if (openGroupKeys === null) return layout === 'alex' || index === 0
+  const defaultOpen = (state: GroupState) => state === 'active' || state === 'todo'
+
+  const isGroupOpen = (key: string, state: GroupState) => {
+    if (openGroupKeys === null) return filtering || defaultOpen(state)
     return openGroupKeys.includes(key)
   }
 
+  const currentOpenKeys = () =>
+    openGroupKeys ??
+    shownGroups.filter(({ rollup }) => filtering || defaultOpen(rollup.state)).map(({ group }) => group.key)
+
   const toggleGroup = (key: string) => {
-    setOpenGroupKeys((current) => {
-      const base =
-        current === null
-          ? layout === 'alex'
-            ? shownGroups.map(({ group }) => group.key)
-            : shownGroups[0]
-              ? [shownGroups[0].group.key]
-              : []
-          : current
-      return base.includes(key) ? base.filter((id) => id !== key) : [...base, key]
+    const base = currentOpenKeys()
+    setOpenGroupKeys(base.includes(key) ? base.filter((id) => id !== key) : [...base, key])
+  }
+
+  const jumpToGroup = (key: string) => {
+    const base = currentOpenKeys()
+    if (!base.includes(key)) setOpenGroupKeys([...base, key])
+    if (phaseKey && LAUNCH_GROUPS.find((group) => group.key === key)?.phaseKey !== phaseKey) setPhaseKey(null)
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`task-group-${key}`)
+        ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
     })
   }
 
+  const setAllGroups = (open: boolean) =>
+    setOpenGroupKeys(open ? shownGroups.map(({ group }) => group.key) : [])
+
+  const overall = rollupStatuses(groupSummaries.flatMap(({ all }) => all.map((task) => task.status)))
+  const groupsDone = groupSummaries.filter(({ rollup }) => rollup.state === 'done').length
+  const groupsTracked = groupSummaries.filter(({ rollup }) => rollup.state !== 'optional').length
+
   return (
-    <section className="space-y-3">
-      <Panel pad="sm" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-base font-semibold tracking-tight">Tasks</h2>
+    <section className="tk-board space-y-3">
+      <Panel pad="none" className="tk-head">
+        <div className="tk-head-top">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <h2 className="tk-head-title">Tasks</h2>
             <SegmentedControl
               value={layout}
               onChange={(next) => {
@@ -210,7 +247,7 @@ export function LaunchBoard({
               label="Task layout"
             />
           </div>
-          <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+          <div className="relative min-w-[11rem] flex-1 sm:max-w-[16rem]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-muted)]" />
             <Input
               shape="pill"
@@ -223,31 +260,64 @@ export function LaunchBoard({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <FilterCluster label="Show">
-            <SegmentedControl value={scope} onChange={setScope} options={SCOPES} label="Which tasks" />
-          </FilterCluster>
-          <FilterCluster label="Lead">
-            <SegmentedControl value={owner} onChange={setOwner} options={OWNERS} label="Who owns the task" />
-          </FilterCluster>
-          {layout !== 'alex' && (
-            <FilterCluster label="Team">
-              <SegmentedControl value={role} onChange={setRole} options={ROLES} label="Web Scribble role" />
-            </FilterCluster>
-          )}
+        <TaskTally rollup={overall} groupsDone={groupsDone} groupsTracked={groupsTracked} />
+
+        {layout !== 'plan' && groupSummaries.length > 0 && (
+          <GroupMap
+            groups={groupSummaries.filter(({ group }) => !phaseKey || group.phaseKey === phaseKey)}
+            onJump={jumpToGroup}
+          />
+        )}
+
+        <div className="tk-filters">
+          <SegmentedControl value={scope} onChange={setScope} options={SCOPES} label="Which tasks" />
+          <div className="tk-phase-chips">
+            <PhaseChip label="Every phase" selected={phaseKey === null} onClick={() => setPhaseKey(null)} />
+            {LAUNCH_PHASES.map((phase) => (
+              <PhaseChip
+                key={phase.key}
+                label={phase.title}
+                selected={phaseKey === phase.key}
+                onClick={() => setPhaseKey(phaseKey === phase.key ? null : phase.key)}
+              />
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            {layout !== 'plan' && shownGroups.length > 1 && (
+              <>
+                <button type="button" className="tk-link-btn" onClick={() => setAllGroups(true)}>
+                  Expand all
+                </button>
+                <button type="button" className="tk-link-btn" onClick={() => setAllGroups(false)}>
+                  Collapse
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={cn('tk-link-btn', (moreFilters || extraFilters) && 'is-on')}
+              aria-expanded={moreFilters}
+              onClick={() => setMoreFilters((value) => !value)}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Filters
+              {extraFilters && <span className="tk-dot" aria-label="Filters on" />}
+            </button>
+          </div>
         </div>
 
-      <div className="flex gap-1.5 overflow-x-auto px-1">
-        <PhaseChip label="Every phase" selected={phaseKey === null} onClick={() => setPhaseKey(null)} />
-        {LAUNCH_PHASES.map((phase) => (
-          <PhaseChip
-            key={phase.key}
-            label={phase.title}
-            selected={phaseKey === phase.key}
-            onClick={() => setPhaseKey(phaseKey === phase.key ? null : phase.key)}
-          />
-        ))}
-      </div>
+        {moreFilters && (
+          <div className="tk-more-filters">
+            <FilterCluster label="Lead">
+              <SegmentedControl value={owner} onChange={setOwner} options={OWNERS} label="Who owns the task" />
+            </FilterCluster>
+            {layout !== 'alex' && (
+              <FilterCluster label="Team">
+                <SegmentedControl value={role} onChange={setRole} options={ROLES} label="Web Scribble role" />
+              </FilterCluster>
+            )}
+          </div>
+        )}
       </Panel>
 
       <div className={boardVt ? 'vt-launch-board' : undefined}>
@@ -264,14 +334,13 @@ export function LaunchBoard({
         />
       ) : layout === 'checklist' || layout === 'alex' ? (
         <div key={listKey} className="space-y-2.5 sy-stagger">
-          {shownGroups.map(({ group, rows, done, total }, index) => (
-            <div key={group.key}>
+          {shownGroups.map(({ group, rows, rollup }) => (
+            <div key={group.key} id={`task-group-${group.key}`} className="tk-anchor">
             <GroupPanel
               title={group.title}
               phase={phaseKey === null ? phaseTitle(group.phaseKey) : undefined}
-              done={done}
-              total={total}
-              open={isGroupOpen(group.key, index)}
+              rollup={rollup}
+              open={isGroupOpen(group.key, rollup.state)}
               onToggle={() => toggleGroup(group.key)}
             >
               {checklistItems(rows).map((item) =>
@@ -284,7 +353,9 @@ export function LaunchBoard({
                     profiles={profiles}
                     currentUserId={currentUserId}
                     open={openId === 'import-data'}
+                    focusNote={noteFocusId === 'import-data'}
                     onToggle={toggleOpen}
+                    onNote={openNote}
                     onUpdate={onUpdateTask}
                     onAddComment={onAddComment}
                     onUpdateComment={onUpdateComment}
@@ -298,7 +369,9 @@ export function LaunchBoard({
                     profiles={profiles}
                     currentUserId={currentUserId}
                     open={openId === item.task.id}
+                    focusNote={noteFocusId === item.task.id}
                     onToggle={toggleOpen}
+                    onNote={openNote}
                     onUpdate={onUpdateTask}
                     onAddComment={onAddComment}
                     onUpdateComment={onUpdateComment}
@@ -344,6 +417,139 @@ function FilterCluster({ label, children }: { label: string; children: ReactNode
       <span className="text-xs font-medium text-[var(--color-ink-soft)]">{label}</span>
       {children}
     </div>
+  )
+}
+
+/** One line that says where the board stands, with a stacked status bar. */
+function TaskTally({
+  rollup,
+  groupsDone,
+  groupsTracked,
+}: {
+  rollup: GroupRollup
+  groupsDone: number
+  groupsTracked: number
+}) {
+  const total = rollup.total || 1
+  const pct = (n: number) => `${(n / total) * 100}%`
+  return (
+    <div className="tk-tally">
+      <div className="tk-tally-bar" aria-hidden>
+        <i className="is-complete" style={{ width: pct(rollup.complete) }} />
+        <i className="is-na" style={{ width: pct(rollup.na) }} />
+        <i className="is-progress" style={{ width: pct(rollup.inProgress) }} />
+      </div>
+      <p className="tk-tally-text">
+        <strong>
+          {rollup.done} of {rollup.total}
+        </strong>{' '}
+        tasks done
+        <span className="tk-sep" />
+        <span className="tk-legend is-complete">{rollup.complete} complete</span>
+        {rollup.na > 0 && <span className="tk-legend is-na">{rollup.na} N/A</span>}
+        <span className="tk-legend is-progress">{rollup.inProgress} in progress</span>
+        <span className="tk-legend is-todo">{rollup.notStarted} not started</span>
+        <span className="tk-sep" />
+        {groupsDone} of {groupsTracked} groups done
+      </p>
+    </div>
+  )
+}
+
+/** Tile per task group. Answers "is this group finished?" without opening anything. */
+function GroupMap({
+  groups,
+  onJump,
+}: {
+  groups: { group: { key: string; title: string }; rollup: GroupRollup }[]
+  onJump: (key: string) => void
+}) {
+  return (
+    <div className="tg-map" role="list" aria-label="Task groups">
+      {groups.map(({ group, rollup }) => (
+        <button
+          key={group.key}
+          type="button"
+          role="listitem"
+          className="tg-tile"
+          data-state={rollup.state}
+          onClick={() => onJump(group.key)}
+          title={`${group.title}: ${GROUP_STATE_LABELS[rollup.state]}${rollup.total ? ` (${rollup.done} of ${rollup.total})` : ''}`}
+        >
+          <span className="tg-tile-top">
+            <GroupBadge rollup={rollup} size={18} />
+            <span className="tg-tile-title">{group.title}</span>
+          </span>
+          <SegBar statuses={rollup.statuses} />
+          <span className="tg-tile-foot">
+            {rollup.state === 'done'
+              ? rollup.na === rollup.total
+                ? 'All N/A'
+                : rollup.na > 0
+                  ? `Done · ${rollup.na} N/A`
+                  : 'Done'
+              : rollup.state === 'optional'
+                ? 'As needed'
+                : `${rollup.done} of ${rollup.total}`}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function SegBar({ statuses, className }: { statuses: LaunchTaskStatus[]; className?: string }) {
+  return (
+    <span className={cn('tg-seg', className)} aria-hidden>
+      {segmentOrder(statuses).map((status, index) => (
+        <i key={index} data-status={status} />
+      ))}
+    </span>
+  )
+}
+
+/** Mint check when the group is finished, a progress ring otherwise. */
+function GroupBadge({ rollup, size = 22 }: { rollup: GroupRollup; size?: number }) {
+  if (rollup.state === 'done') {
+    return (
+      <span className="tg-badge is-done" style={{ width: size, height: size }}>
+        <Check style={{ width: size * 0.6, height: size * 0.6 }} strokeWidth={3} />
+      </span>
+    )
+  }
+  const stroke = 2.5
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  const doneShare = rollup.total ? rollup.done / rollup.total : 0
+  const activeShare = rollup.total ? rollup.inProgress / rollup.total : 0
+  return (
+    <span className="tg-badge" data-state={rollup.state} style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="tg-ring-track" />
+        {activeShare > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            strokeWidth={stroke}
+            className="tg-ring-progress"
+            strokeDasharray={`${c * (doneShare + activeShare)} ${c}`}
+          />
+        )}
+        {doneShare > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            strokeWidth={stroke}
+            className="tg-ring-done"
+            strokeDasharray={`${c * doneShare} ${c}`}
+          />
+        )}
+      </svg>
+    </span>
   )
 }
 
@@ -465,52 +671,45 @@ function Expand({
 function GroupPanel({
   title,
   phase,
-  done,
-  total,
+  rollup,
   open,
   onToggle,
   children,
 }: {
   title: string
   phase?: string
-  done: number
-  total: number
+  rollup: GroupRollup
   open: boolean
   onToggle: () => void
   children: ReactNode
 }) {
   const reduce = useReducedMotion()
-  const progress = total === 0 ? null : `${done} of ${total}`
 
   return (
-    <Panel className="overflow-hidden">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-[var(--color-field)]"
-      >
-        <ChevronDown
-          className={cn(
-            'h-4 w-4 shrink-0 text-[var(--color-ink-soft)] transition-transform duration-300 ease-[var(--ease-out)]',
-            open && 'rotate-180 text-[var(--color-wash-strong)]'
-          )}
-        />
+    <Panel className="tg-panel overflow-hidden" data-state={rollup.state}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="tg-head">
+        <GroupBadge rollup={rollup} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="text-[15px] font-semibold tracking-tight text-[var(--color-foreground)]">{title}</span>
-            {phase && <SectionLabel className="normal-case tracking-normal">{phase}</SectionLabel>}
+            <span className="tg-title">{title}</span>
+            {phase && <span className="tg-phase">{phase}</span>}
           </span>
         </span>
-        <span className="shrink-0 text-xs tabular-nums text-[var(--color-muted-foreground)]">
-          {progress ?? 'As needed'}
+        <SegBar statuses={rollup.statuses} className="tg-head-seg" />
+        <span className="tg-count" data-state={rollup.state}>
+          {rollup.state === 'done'
+            ? rollup.na > 0 && rollup.na === rollup.total
+              ? 'All N/A'
+              : 'All done'
+            : rollup.state === 'optional'
+              ? 'As needed'
+              : `${rollup.done}/${rollup.total}`}
         </span>
+        <ChevronDown className={cn('tg-chevron', open && 'is-open')} />
       </button>
 
       <Expand open={open} reduce={Boolean(reduce)}>
-        <div className="divide-y divide-black/[0.05] border-t border-black/[0.06] dark:divide-white/10 dark:border-white/10">
-          {children}
-        </div>
+        <div className="tk-rows">{children}</div>
       </Expand>
     </Panel>
   )
@@ -526,17 +725,77 @@ function PhaseChip({
   onClick: () => void
 }) {
   return (
+    <button type="button" onClick={onClick} className={cn('tk-phase-chip', selected && 'is-on')} aria-pressed={selected}>
+      {label}
+    </button>
+  )
+}
+
+/** Round mark that cycles Not started → In progress → Complete. */
+function StatusMark({ status, title, onCycle }: { status: LaunchTaskStatus; title: string; onCycle: () => void }) {
+  return (
     <button
       type="button"
-      onClick={onClick}
-      className={cn(
-        'shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150',
-        selected
-          ? 'bg-[var(--color-wash)] text-[var(--color-wash-strong)]'
-          : 'text-[var(--color-ink-soft)] hover:bg-[var(--color-field)]'
-      )}
+      aria-label={`Mark ${title} ${LAUNCH_STATUS_LABELS[cycleStatus(status)].toLowerCase()}`}
+      title={`${LAUNCH_STATUS_LABELS[status]}. Click for ${LAUNCH_STATUS_LABELS[cycleStatus(status)].toLowerCase()}.`}
+      onClick={onCycle}
+      className="tk-mark press"
+      data-status={status}
     >
-      {label}
+      {status === 'complete' && <Check className="h-3 w-3" strokeWidth={3.25} />}
+      {status === 'na' && <Minus className="h-3 w-3" strokeWidth={3.25} />}
+      {status === 'in_progress' && <span className="tk-mark-half" />}
+    </button>
+  )
+}
+
+const STATUS_OPTIONS = STATUS_ORDER.map((status) => ({ value: status, label: LAUNCH_STATUS_LABELS[status] }))
+
+function StatusMenu({
+  task,
+  onChange,
+  className,
+}: {
+  task: LaunchTask
+  onChange: (status: LaunchTaskStatus) => void
+  className?: string
+}) {
+  return (
+    <Select
+      ariaLabel={`Status for ${task.title}`}
+      size="sm"
+      value={task.status}
+      options={STATUS_OPTIONS}
+      className={cn('tk-status', className)}
+      triggerClassName={cn('tk-status-trigger', `is-${task.status}`)}
+      onChange={(value) => onChange(value as LaunchTaskStatus)}
+    />
+  )
+}
+
+function DueChip({ dueDate, status }: { dueDate?: string | null; status: LaunchTaskStatus }) {
+  if (!dueDate) return null
+  const date = parseISO(dueDate.slice(0, 10))
+  if (Number.isNaN(date.getTime())) return null
+  const late = !isLaunchDone(status) && status !== 'as_needed' && isBefore(date, startOfDay(new Date()))
+  return (
+    <span className={cn('tk-due', late && 'is-late')} title={late ? 'Past due' : 'Due date'}>
+      {format(date, 'MMM d')}
+    </span>
+  )
+}
+
+function NoteButton({ count, title, onClick }: { count: number; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={cn('tk-note-btn', count > 0 && 'has-notes')}
+      onClick={onClick}
+      aria-label={count > 0 ? `${count} notes on ${title}. Add a note` : `Add a note to ${title}`}
+      title="Add a note"
+    >
+      <MessageSquarePlus className="h-3.5 w-3.5" />
+      {count > 0 && <span>{count}</span>}
     </button>
   )
 }
@@ -545,56 +804,33 @@ function TaskFields({
   task,
   profiles,
   onUpdate,
-  labeled = false,
-  className,
 }: {
   task: LaunchTask
   profiles: Profile[]
-  onUpdate: (patch: {
-    status?: LaunchTaskStatus
-    dueDate?: string | null
-    assigneeId?: string | null
-  }) => void
-  labeled?: boolean
-  className?: string
+  onUpdate: (patch: TaskPatch) => void
 }) {
-  const statusOptions = (Object.keys(LAUNCH_STATUS_LABELS) as LaunchTaskStatus[]).map((status) => ({
-    value: status,
-    label: LAUNCH_STATUS_LABELS[status],
-  }))
   const assigneeOptions = [
     { value: '', label: 'Unassigned' },
     ...profiles.map((profile) => ({ value: profile.id, label: profile.displayName })),
   ]
 
   return (
-    <div className={cn('grid gap-2 sm:grid-cols-3', className)}>
+    <div className="grid gap-2 sm:grid-cols-2">
       <label className="min-w-0 space-y-1.5">
-        {labeled && <SectionLabel>Status</SectionLabel>}
-        <Select
-          ariaLabel={`Status for ${task.title}`}
-          size={labeled ? 'md' : 'sm'}
-          value={task.status}
-          options={statusOptions}
-          triggerClassName={taskStatusTriggerClass(task.status)}
-          onChange={(value) => onUpdate({ status: value as LaunchTaskStatus })}
-        />
-      </label>
-      <label className="min-w-0 space-y-1.5">
-        {labeled && <SectionLabel>Due</SectionLabel>}
+        <SectionLabel>Due</SectionLabel>
         <DatePicker
           aria-label={`Due date for ${task.title}`}
           value={task.dueDate?.slice(0, 10) ?? ''}
           placeholder="No date"
           onChange={(event) => onUpdate({ dueDate: event.target.value || null })}
-          className={labeled ? undefined : 'h-9'}
+          className="h-9"
         />
       </label>
       <label className="min-w-0 space-y-1.5">
-        {labeled && <SectionLabel>Assignee</SectionLabel>}
+        <SectionLabel>Assignee</SectionLabel>
         <Select
           ariaLabel={`Assignee for ${task.title}`}
-          size={labeled ? 'md' : 'sm'}
+          size="sm"
           value={task.assigneeId ?? ''}
           options={assigneeOptions}
           onChange={(value) => onUpdate({ assigneeId: value || null })}
@@ -604,122 +840,82 @@ function TaskFields({
   )
 }
 
-const ImportDataRow = memo(function ImportDataRow({
-  initial,
-  final: finalTask,
+function TaskDetails({
+  task,
   names,
   profiles,
   currentUserId,
-  open,
-  onToggle,
+  focusNote,
+  label,
   onUpdate,
   onAddComment,
   onUpdateComment,
   onDeleteComment,
 }: {
-  initial: LaunchTask
-  final: LaunchTask
+  task: LaunchTask
   names: Map<string, string>
   profiles: Profile[]
   currentUserId: string | null
-  open: boolean
-  onToggle: (id: string) => void
+  focusNote: boolean
+  label?: string
   onUpdate: LaunchBoardProps['onUpdateTask']
   onAddComment: LaunchBoardProps['onAddComment']
   onUpdateComment: LaunchBoardProps['onUpdateComment']
   onDeleteComment: LaunchBoardProps['onDeleteComment']
 }) {
-  const reduce = useReducedMotion()
-  const steps = [
-    { label: 'Initial import', task: initial },
-    { label: 'Final import', task: finalTask },
-  ]
+  const [guidance, setGuidance] = useState(task.description)
+  useEffect(() => {
+    setGuidance(task.description)
+  }, [task.description])
 
   return (
-    <div className={cn('transition-colors duration-200', open ? 'bg-[var(--color-field)]' : 'hover:bg-[var(--color-field)]')}>
-      <div className="px-3 py-3 sm:px-4">
-        <button type="button" onClick={() => onToggle('import-data')} aria-expanded={open} className="flex w-full items-start gap-1.5 text-left">
-          <ChevronDown
-            className={cn(
-              'mt-0.5 h-4 w-4 shrink-0 text-[var(--color-ink-soft)] transition-transform duration-300 ease-[var(--ease-out)]',
-              open && 'rotate-180 text-[var(--color-wash-strong)]'
-            )}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-start justify-between gap-3">
-              <span className="text-sm font-medium leading-5">Import data</span>
-              <PartyChip party="webscribble" />
-            </span>
-            <span className="mt-0.5 block text-[13px] leading-5 text-[var(--color-ink-soft)]">
-              Initial import and final import
-            </span>
-          </span>
-        </button>
-        <div className="mt-3 space-y-3 pl-5.5">
-          {steps.map(({ label, task }) => (
-            <div key={task.id} className="space-y-1.5">
-              <p className={cn('text-xs leading-5', taskTitleClass(task.status))}>{label}</p>
-              <TaskFields
-                task={task}
-                profiles={profiles}
-                onUpdate={(patch) => onUpdate(task.id, patch)}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-      <Expand open={open} reduce={Boolean(reduce)}>
-        <div className="space-y-5 px-4 pb-5 sm:pl-14">
-          {steps.map(({ label, task }) => (
-            <ImportStepNotes
-              key={task.id}
-              label={label}
-              task={task}
-              names={names}
-              currentUserId={currentUserId}
-              onAddComment={(body) => onAddComment(task.id, body)}
-              onUpdateComment={(commentId, body) => onUpdateComment(task.id, commentId, body)}
-              onDeleteComment={(commentId) => onDeleteComment(task.id, commentId)}
+    <div className="tk-details">
+      {label && <p className="tk-details-label">{label}</p>}
+      <div className="tk-details-grid">
+        <div className="min-w-0 space-y-3">
+          <TaskFields task={task} profiles={profiles} onUpdate={(patch) => onUpdate(task.id, patch)} />
+          <label className="block space-y-1.5">
+            <SectionLabel>Guidance</SectionLabel>
+            <Textarea
+              value={guidance}
+              rows={3}
+              onChange={(event) => setGuidance(event.target.value)}
+              onBlur={() => {
+                if (guidance !== task.description) onUpdate(task.id, { description: guidance })
+              }}
+              className="bg-[var(--color-panel)] text-[13px]"
+              style={{ minHeight: 76 }}
             />
-          ))}
+          </label>
         </div>
-      </Expand>
+        <TaskCommentThread
+          comments={task.comments}
+          names={names}
+          currentUserId={currentUserId}
+          onAdd={(body) => onAddComment(task.id, body)}
+          onUpdate={(commentId, body) => onUpdateComment(task.id, commentId, body)}
+          onDelete={(commentId) => onDeleteComment(task.id, commentId)}
+          collapsible={false}
+          label="Notes"
+          autoFocus={focusNote}
+        />
+      </div>
     </div>
   )
-})
+}
 
-function ImportStepNotes({
-  label,
-  task,
-  names,
-  currentUserId,
-  onAddComment,
-  onUpdateComment,
-  onDeleteComment,
-}: {
-  label: string
-  task: LaunchTask
+type RowProps = {
   names: Map<string, string>
+  profiles: Profile[]
   currentUserId: string | null
-  onAddComment: (body: string) => void
-  onUpdateComment: (commentId: string, body: string) => void
-  onDeleteComment: (commentId: string) => void
-}) {
-  return (
-    <div className="space-y-2">
-      {task.description && <p className="text-sm text-[var(--color-ink-soft)]">{task.description}</p>}
-      <TaskCommentThread
-        comments={task.comments}
-        names={names}
-        currentUserId={currentUserId}
-        onAdd={onAddComment}
-        onUpdate={onUpdateComment}
-        onDelete={onDeleteComment}
-        collapsible={false}
-        label={label}
-      />
-    </div>
-  )
+  open: boolean
+  focusNote: boolean
+  onToggle: (id: string) => void
+  onNote: (id: string) => void
+  onUpdate: LaunchBoardProps['onUpdateTask']
+  onAddComment: LaunchBoardProps['onAddComment']
+  onUpdateComment: LaunchBoardProps['onUpdateComment']
+  onDeleteComment: LaunchBoardProps['onDeleteComment']
 }
 
 const TaskRow = memo(function TaskRow({
@@ -728,128 +924,138 @@ const TaskRow = memo(function TaskRow({
   profiles,
   currentUserId,
   open,
+  focusNote,
   onToggle,
+  onNote,
   onUpdate,
   onAddComment,
   onUpdateComment,
   onDeleteComment,
-}: {
-  task: LaunchTask
-  names: Map<string, string>
-  profiles: Profile[]
-  currentUserId: string | null
-  open: boolean
-  onToggle: (id: string) => void
-  onUpdate: LaunchBoardProps['onUpdateTask']
-  onAddComment: LaunchBoardProps['onAddComment']
-  onUpdateComment: LaunchBoardProps['onUpdateComment']
-  onDeleteComment: LaunchBoardProps['onDeleteComment']
-}) {
+}: RowProps & { task: LaunchTask }) {
   const reduce = useReducedMotion()
-  const patchTask = (
-    patch: {
-      status?: LaunchTaskStatus
-      dueDate?: string | null
-      assigneeId?: string | null
-      description?: string
-    }
-  ) => onUpdate(task.id, patch)
-  const [guidance, setGuidance] = useState(task.description)
-  useEffect(() => {
-    setGuidance(task.description)
-  }, [task.description])
+  const latest = task.comments[task.comments.length - 1]
+  const assignee = task.assigneeId ? names.get(task.assigneeId) : undefined
 
   return (
-    <div
-      className={cn(
-        'transition-colors duration-200',
-        open ? 'bg-[var(--color-field)]' : 'hover:bg-[var(--color-field)]'
-      )}
-    >
-      <div className="px-3 py-3 sm:px-4">
-        <div className="flex items-start gap-2.5">
-          <button
-            type="button"
-            aria-label={`Mark ${task.title} ${LAUNCH_STATUS_LABELS[cycleStatus(task.status)].toLowerCase()}`}
-            onClick={() => patchTask({ status: cycleStatus(task.status) })}
-            className={cn(
-              'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-150 active:scale-90',
-              taskMarkClass(task.status)
-            )}
-          >
-            {isLaunchDone(task.status) && <Check className="h-3 w-3" strokeWidth={3} />}
-            {task.status === 'in_progress' && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-wash-strong)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onToggle(task.id)}
-            aria-expanded={open}
-            className="min-w-0 flex-1 cursor-pointer text-left"
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className="flex min-w-0 items-start gap-1.5">
-                <ChevronDown
-                  className={cn(
-                    'mt-0.5 h-4 w-4 shrink-0 text-[var(--color-ink-soft)] transition-transform duration-300 ease-[var(--ease-out)]',
-                    open && 'rotate-180 text-[var(--color-wash-strong)]'
-                  )}
-                />
-                <span className={cn('text-sm leading-5', taskTitleClass(task.status))}>
-                  {task.title}
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-2">
-                <PartyChip party={task.party} />
-                {task.comments.length > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-xs text-[var(--color-ink-soft)]">
-                    <MessageSquare className="h-3 w-3" />
-                    {task.comments.length}
-                  </span>
-                )}
-              </span>
+    <div className={cn('tk-row', open && 'is-open')} data-status={task.status}>
+      <div className="tk-line">
+        <StatusMark
+          status={task.status}
+          title={task.title}
+          onCycle={() => onUpdate(task.id, { status: cycleStatus(task.status) })}
+        />
+        <button type="button" onClick={() => onToggle(task.id)} aria-expanded={open} className="tk-main">
+          <span className="tk-title">{task.title}</span>
+          {latest ? (
+            <span className="tk-sub is-note">
+              <span className="tk-sub-who">{names.get(latest.userId) ?? 'Note'}:</span> {latest.body}
             </span>
-            {!open && task.description && (
-              <span className="mt-0.5 block line-clamp-1 pl-5.5 text-[13px] leading-5 text-[var(--color-ink-soft)]">
-                {task.description}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {!open && (
-          <TaskFields task={task} profiles={profiles} onUpdate={patchTask} className="mt-2.5 pl-7 sm:pl-8" />
-        )}
+          ) : (
+            !isLaunchDone(task.status) &&
+            task.description && <span className="tk-sub">{task.description}</span>
+          )}
+        </button>
+        <span className="tk-meta">
+          <DueChip dueDate={task.dueDate} status={task.status} />
+          {assignee && <Avatar name={assignee} size="xs" className="tk-assignee" />}
+          <PartyChip party={task.party} />
+          <NoteButton count={task.comments.length} title={task.title} onClick={() => onNote(task.id)} />
+          <StatusMenu task={task} onChange={(status) => onUpdate(task.id, { status })} />
+        </span>
       </div>
 
       <Expand open={open} reduce={Boolean(reduce)}>
-            <div className="space-y-5 px-4 pb-5 pt-1 sm:pl-14">
-              <TaskFields task={task} profiles={profiles} onUpdate={patchTask} labeled />
+        <TaskDetails
+          task={task}
+          names={names}
+          profiles={profiles}
+          currentUserId={currentUserId}
+          focusNote={focusNote}
+          onUpdate={onUpdate}
+          onAddComment={onAddComment}
+          onUpdateComment={onUpdateComment}
+          onDeleteComment={onDeleteComment}
+        />
+      </Expand>
+    </div>
+  )
+})
 
-              <label className="block space-y-1.5">
-                <SectionLabel>Guidance</SectionLabel>
-                <Textarea
-                  value={guidance}
-                  onChange={(event) => setGuidance(event.target.value)}
-                  onBlur={() => {
-                    if (guidance !== task.description) patchTask({ description: guidance })
-                  }}
-                  className="bg-[var(--color-panel)]"
-                />
-              </label>
+/** Initial and final import share one row with a sub-line each. */
+const ImportDataRow = memo(function ImportDataRow({
+  initial,
+  final: finalTask,
+  names,
+  profiles,
+  currentUserId,
+  open,
+  focusNote,
+  onToggle,
+  onNote,
+  onUpdate,
+  onAddComment,
+  onUpdateComment,
+  onDeleteComment,
+}: RowProps & { initial: LaunchTask; final: LaunchTask }) {
+  const reduce = useReducedMotion()
+  const steps = [
+    { label: 'Initial import', task: initial },
+    { label: 'Final import', task: finalTask },
+  ]
+  const rollup = rollupStatuses(steps.map(({ task }) => task.status))
+  const rowStatus: LaunchTaskStatus =
+    rollup.state === 'done' ? 'complete' : rollup.state === 'active' ? 'in_progress' : 'not_started'
+  const noteCount = initial.comments.length + finalTask.comments.length
 
-              <TaskCommentThread
-                comments={task.comments}
-                names={names}
-                currentUserId={currentUserId}
-                onAdd={(body) => onAddComment(task.id, body)}
-                onUpdate={(commentId, body) => onUpdateComment(task.id, commentId, body)}
-                onDelete={(commentId) => onDeleteComment(task.id, commentId)}
-                collapsible={false}
-              />
-            </div>
+  return (
+    <div className={cn('tk-row', open && 'is-open')} data-status={rowStatus}>
+      <div className="tk-line">
+        <GroupBadge rollup={rollup} size={20} />
+        <button type="button" onClick={() => onToggle('import-data')} aria-expanded={open} className="tk-main">
+          <span className="tk-title">Import data</span>
+          <span className="tk-sub">
+            {rollup.done} of {rollup.total} imports done
+          </span>
+        </button>
+        <span className="tk-meta">
+          <PartyChip party="webscribble" />
+          <NoteButton count={noteCount} title="Import data" onClick={() => onNote('import-data')} />
+        </span>
+      </div>
+      <div className="tk-substeps">
+        {steps.map(({ label, task }) => (
+          <div key={task.id} className="tk-substep" data-status={task.status}>
+            <StatusMark
+              status={task.status}
+              title={label}
+              onCycle={() => onUpdate(task.id, { status: cycleStatus(task.status) })}
+            />
+            <span className="tk-title">{label}</span>
+            <span className="tk-meta">
+              <DueChip dueDate={task.dueDate} status={task.status} />
+              <StatusMenu task={task} onChange={(status) => onUpdate(task.id, { status })} />
+            </span>
+          </div>
+        ))}
+      </div>
+      <Expand open={open} reduce={Boolean(reduce)}>
+        <div className="space-y-1">
+          {steps.map(({ label, task }, index) => (
+            <TaskDetails
+              key={task.id}
+              task={task}
+              label={label}
+              names={names}
+              profiles={profiles}
+              currentUserId={currentUserId}
+              focusNote={focusNote && index === 0}
+              onUpdate={onUpdate}
+              onAddComment={onAddComment}
+              onUpdateComment={onUpdateComment}
+              onDeleteComment={onDeleteComment}
+            />
+          ))}
+        </div>
       </Expand>
     </div>
   )
@@ -857,14 +1063,7 @@ const TaskRow = memo(function TaskRow({
 
 function PartyChip({ party }: { party: LaunchParty }) {
   return (
-    <span
-      className={cn(
-        'inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium',
-        party === 'client'
-          ? 'bg-[var(--color-panel)] text-[var(--color-ink)]'
-          : 'bg-[var(--color-wash)] text-[var(--color-wash-strong)]'
-      )}
-    >
+    <span className="tk-party" data-party={party}>
       {LAUNCH_PARTY_LABELS[party]}
     </span>
   )
