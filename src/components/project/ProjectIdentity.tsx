@@ -20,6 +20,17 @@ export function ProjectAvatar({ name, abbreviation, layoutId, size = 'sm', class
   const Component = layoutId ? motion.div : 'div'
   const props = layoutId ? { layoutId } : {}
   const label = abbreviation?.trim() || name.charAt(0)
+  // Long acronyms shrink to fit the tile instead of spilling out of it.
+  const fit =
+    size === 'sm' && abbreviation
+      ? label.length <= 3
+        ? 'text-[13px]'
+        : label.length === 4
+          ? 'text-[12px]'
+          : label.length === 5
+            ? 'text-[11px]'
+            : 'text-[10.5px]'
+      : undefined
 
   return (
     <Component
@@ -30,7 +41,13 @@ export function ProjectAvatar({ name, abbreviation, layoutId, size = 'sm', class
         className
       )}
     >
-      <span className={cn('font-bold text-[var(--color-accent)]', abbreviation && 'tracking-wide uppercase text-xs sm:text-sm')}>
+      <span
+        className={cn(
+          'max-w-full overflow-hidden font-bold leading-none text-[var(--color-accent)]',
+          abbreviation && 'uppercase tracking-[-0.01em]',
+          abbreviation && (fit ?? 'text-xs sm:text-sm')
+        )}
+      >
         {label}
       </span>
     </Component>

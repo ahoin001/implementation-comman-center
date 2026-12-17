@@ -18,9 +18,7 @@ import { ProjectTitle } from '@/components/project/ProjectIdentity'
 import { HealthBadge } from '@/components/ui/HealthBadge'
 import { LaunchBoard } from '@/components/project/LaunchBoard'
 import { KickoffCall } from '@/components/project/KickoffCall'
-import { KickoffNotes } from '@/components/project/KickoffNotes'
 import { ClientDeliverablesPanel } from '@/components/project/ClientDeliverablesPanel'
-import { MemberFeaturesPanel } from '@/components/project/MemberFeaturesPanel'
 import { QuickLinks } from '@/components/project/QuickLinks'
 import { ProjectLinksEditor } from '@/components/project/ProjectLinksEditor'
 import { ProjectHeroMeta } from '@/components/project/ProjectHeroMeta'
@@ -30,9 +28,10 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Panel } from '@/components/ui/Panel'
 import { GlobalSearch } from '@/components/search/GlobalSearch'
-import { Avatar } from '@/components/ui/Avatar'
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState'
 import { StatusPill } from '@/components/ui/StatusPill'
+import { ProgressRing } from '@/components/project/ProgressRing'
+import { cn } from '@/lib/utils'
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -46,16 +45,12 @@ export function ProjectDetailPage() {
   }, [id])
   const hydrated = useStore((s) => s.hydrated)
   const project = useStore((s) => s.getProject(id ?? ''))
-  const memberFeatureDefinitions = useStore((s) => s.memberFeatureDefinitions)
   const profiles = useStore((s) => s.profiles)
   const currentUserId = useStore((s) => s.currentUserId)
   const updateLaunchTask = useStore((s) => s.updateLaunchTask)
   const addTaskComment = useStore((s) => s.addTaskComment)
   const updateTaskComment = useStore((s) => s.updateTaskComment)
   const deleteTaskComment = useStore((s) => s.deleteTaskComment)
-  const toggleMemberFeature = useStore((s) => s.toggleMemberFeature)
-  const addMemberFeatureDefinition = useStore((s) => s.addMemberFeatureDefinition)
-  const deleteMemberFeatureDefinition = useStore((s) => s.deleteMemberFeatureDefinition)
   const updateWaitingOn = useStore((s) => s.updateWaitingOn)
   const logOutreach = useStore((s) => s.logOutreach)
   const undoOutreach = useStore((s) => s.undoOutreach)
@@ -100,14 +95,6 @@ export function ProjectDetailPage() {
     [reduceMotion, setParams]
   )
 
-  const openCallAt = useCallback(
-    (step: string) => {
-      runViewTransition(() => {
-        setParams({ call: 'kickoff', step })
-      }, reduceMotion)
-    },
-    [reduceMotion, setParams]
-  )
 
   if (!hydrated) {
     return <LoadingState label="Opening project" />
@@ -133,21 +120,9 @@ export function ProjectDetailPage() {
   const goLive = careerCenterLaunchTask(live)
   const launched = goLive?.status === 'complete'
   const daysRemaining = getDaysRemaining(project.launchDate)
-  const commentCount = live.reduce((sum, task) => sum + task.comments.length, 0)
   const inProgress = live.filter((task) => task.status === 'in_progress').length
   const notStarted = live.filter((task) => task.status === 'not_started').length
-  const crewCounts = new Map<string, number>()
-  for (const task of live) {
-    if (!task.assigneeId) continue
-    crewCounts.set(task.assigneeId, (crewCounts.get(task.assigneeId) ?? 0) + 1)
-  }
-  const crew = [...crewCounts.entries()]
-    .map(([personId, count]) => ({
-      id: personId,
-      name: profiles.find((profile) => profile.id === personId)?.displayName ?? 'Teammate',
-      count,
-    }))
-    .sort((a, b) => b.count - a.count)
+  const heroClass = cn('rise project-hero', heroTransition && 'vt-project')
 
   return (
     <div className="screen">
@@ -176,16 +151,10 @@ export function ProjectDetailPage() {
           onKickoff={(updater) => updateKickoff(project.id, updater)}
         />
       ) : (
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <Panel
-          pad="md"
-          className={
-            heroTransition
-              ? 'rise project-hero vt-project order-1 xl:col-start-1 xl:row-start-1'
-              : 'rise project-hero order-1 xl:col-start-1 xl:row-start-1'
-          }
-        >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+      <>
+        <Panel pad="none" className={heroClass}>
+          <div className="pd-hero">
+            <div className="pd-hero-top">
               <div className="min-w-0">
                 <ProjectTitle
                   name={project.name}
@@ -193,23 +162,19 @@ export function ProjectDetailPage() {
                   onAbbreviationChange={(abbreviation) => updateProject(project.id, { abbreviation })}
                   size="lg"
                 />
-                <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
-                  {stageLabel}
-                  <span className="mx-1.5">·</span>
-                  {tracked.length} tasks
-                  <span className="mx-1.5">·</span>
-                  {profiles.length} {profiles.length === 1 ? 'teammate' : 'teammates'}
+                <p className="pd-hero-sub">
+                  <span className="pd-stage">{stageLabel}</span>
+                  {project.archived && <span className="tag">Archived</span>}
+                  {launched && (
+                    <StatusPill tone="success" icon={<Check className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />}>
+                      Launched
+                    </StatusPill>
+                  )}
+                  <HealthBadge health={calculateHealth(project)} />
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {project.archived && <span className="tag">Archived</span>}
-                {launched && (
-                  <StatusPill tone="success" icon={<Check className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />}>
-                    Launched
-                  </StatusPill>
-                )}
-                <HealthBadge health={calculateHealth(project)} />
-                <Button size="sm" onClick={openCall}>
+                <Button size="sm" variant="ghost" onClick={openCall}>
                   Kickoff call
                   {kickoffProgress(project).answered > 0 && (
                     <span className="tabular-nums text-[var(--ink-3)]">{kickoffProgress(project).answered}</span>
@@ -231,28 +196,20 @@ export function ProjectDetailPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="shrink-0 sm:w-28">
-                <p className="text-[36px] font-semibold tracking-[-0.03em] tabular-nums text-[var(--ink)]">{progress}%</p>
-                <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
-                  {completeCount} of {tracked.length} complete
-                </p>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="progress" data-value={progress}>
-                  <i style={{ width: `${progress}%` }} />
+            <div className="pd-hero-grid">
+              <div className="pd-progress">
+                <ProgressRing progress={progress} size={64} strokeWidth={5} launched={progress === 100} />
+                <div className="min-w-0">
+                  <p className="pd-progress-num">
+                    {completeCount}
+                    <span> / {tracked.length}</span>
+                  </p>
+                  <p className="pd-progress-label">tasks done</p>
+                  <p className="pd-progress-sub">
+                    {inProgress} in progress · {notStarted} not started
+                  </p>
                 </div>
-                <p className="mt-2 text-xs text-[var(--color-ink-soft)]">
-                  {inProgress} in progress
-                  <span className="mx-1.5">·</span>
-                  {notStarted} not started
-                  <span className="mx-1.5">·</span>
-                  {commentCount} {commentCount === 1 ? 'comment' : 'comments'}
-                </p>
               </div>
-            </div>
-
-            <div className="mt-5 border-t border-[var(--color-border)] pt-5">
               <ProjectHeroMeta
                 launchDate={project.launchDate}
                 daysRemaining={daysRemaining}
@@ -262,120 +219,88 @@ export function ProjectDetailPage() {
                 onContactSave={(contact) => updateProjectContact(project.id, contact)}
               />
             </div>
-          </Panel>
 
-          <div className="order-3 space-y-4 xl:col-start-1 xl:row-start-2">
-          <KickoffNotes project={project} onOpen={openCall} onOpenStep={openCallAt} />
-          <LaunchBoard
-            project={project}
-            profiles={profiles}
-            currentUserId={currentUserId}
-            onUpdateTask={(taskId, patch) => updateLaunchTask(project.id, taskId, patch)}
-            onAddComment={(taskId, body) => addTaskComment(project.id, taskId, body)}
-            onUpdateComment={(taskId, commentId, body) =>
-              updateTaskComment(project.id, taskId, commentId, body)
-            }
-            onDeleteComment={(taskId, commentId) => deleteTaskComment(project.id, taskId, commentId)}
-          />
+            <div className="pd-hero-links">
+              <QuickLinks links={project.links} size="chips" />
+              <ProjectLinksEditor
+                compact
+                links={project.links}
+                onSave={(links) => updateProjectLinks(project.id, links)}
+              />
+            </div>
+          </div>
+        </Panel>
 
-          <div className="rise" style={{ animationDelay: '80ms' }}>
-          <MemberFeaturesPanel
-            project={project}
-            definitions={memberFeatureDefinitions}
-            onToggle={(featureId, enabled) =>
-              toggleMemberFeature(project.id, featureId, enabled)
-            }
-            onAddDefinition={addMemberFeatureDefinition}
-            onDeleteDefinition={deleteMemberFeatureDefinition}
-          />
-          </div>
-          </div>
-
-        <div className="contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:flex xl:flex-col xl:gap-4 xl:self-start">
-          <div className="rise order-2 xl:order-none" style={{ animationDelay: '40ms' }}>
-            <ClientDeliverablesPanel projectId={project.id} />
-          </div>
-        <div className="rise order-4 space-y-4 xl:order-none" style={{ animationDelay: '120ms' }}>
-          <Panel pad="md">
-            <p className="text-sm font-semibold text-[var(--color-ink)]">Who&apos;s on it</p>
-            {crew.length === 0 ? (
-              <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
-                Assign a task and teammates show up here.
-              </p>
-            ) : (
-              <ul className="mt-3 space-y-2">
-                {crew.map((person) => (
-                  <li key={person.id} className="flex items-center gap-2.5">
-                    <Avatar name={person.name} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{person.name}</span>
-                    <span className="text-xs tabular-nums text-[var(--color-ink-soft)]">
-                      {person.count}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-          <Card>
-            <CardHeader>
-              <CardTitle>Waiting On</CardTitle>
-            </CardHeader>
-            <WaitingOnPanel
+        <div className="pd-body">
+          <div className="pd-main">
+            <LaunchBoard
               project={project}
-              onWaitingOnChange={(waitingOn) => updateWaitingOn(project.id, waitingOn)}
-              onLogOutreach={() => logOutreach(project.id)}
-              onUndoOutreach={() => undoOutreach(project.id)}
+              profiles={profiles}
+              currentUserId={currentUserId}
+              onUpdateTask={(taskId, patch) => updateLaunchTask(project.id, taskId, patch)}
+              onAddComment={(taskId, body) => addTaskComment(project.id, taskId, body)}
+              onUpdateComment={(taskId, commentId, body) =>
+                updateTaskComment(project.id, taskId, commentId, body)
+              }
+              onDeleteComment={(taskId, commentId) => deleteTaskComment(project.id, taskId, commentId)}
             />
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Quick Links</CardTitle>
-            </CardHeader>
-            <QuickLinks links={project.links} />
-            <ProjectLinksEditor
-              links={project.links}
-              onSave={(links) => updateProjectLinks(project.id, links)}
-            />
-          </Card>
-
-          <NotesPanel
-            notes={project.notes}
-            currentUserId={currentUserId}
-            onAdd={(content, severity) => addNote(project.id, content, { severity })}
-            onUpdate={(noteId, updates) => updateNote(project.id, noteId, updates)}
-            onDelete={(noteId) => deleteNote(project.id, noteId)}
-            onTogglePin={(noteId) => toggleNotePin(project.id, noteId)}
-          />
-
-          {project.archived ? (
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                unarchiveProject(project.id)
-                navigate('/projects', { viewTransition: true })
-              }}
-            >
-              Unarchive Project
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                archiveProject(project.id)
-                navigate('/archive', { viewTransition: true })
-              }}
-            >
-              Archive Project
-            </Button>
-          )}
           </div>
+
+          <aside className="pd-rail">
+            <div className="rise" style={{ animationDelay: '40ms' }}>
+              <NotesPanel
+                notes={project.notes}
+                currentUserId={currentUserId}
+                onAdd={(content, severity) => addNote(project.id, content, { severity })}
+                onUpdate={(noteId, updates) => updateNote(project.id, noteId, updates)}
+                onDelete={(noteId) => deleteNote(project.id, noteId)}
+                onTogglePin={(noteId) => toggleNotePin(project.id, noteId)}
+              />
+            </div>
+
+            <Card className="rise" style={{ animationDelay: '80ms' }}>
+              <CardHeader>
+                <CardTitle>Waiting on</CardTitle>
+              </CardHeader>
+              <WaitingOnPanel
+                project={project}
+                onWaitingOnChange={(waitingOn) => updateWaitingOn(project.id, waitingOn)}
+                onLogOutreach={() => logOutreach(project.id)}
+                onUndoOutreach={() => undoOutreach(project.id)}
+              />
+            </Card>
+
+            <div className="rise" style={{ animationDelay: '120ms' }}>
+              <ClientDeliverablesPanel projectId={project.id} />
+            </div>
+
+            {project.archived ? (
+              <Button
+                variant="ghost"
+                className="w-full"
+                onClick={() => {
+                  unarchiveProject(project.id)
+                  navigate('/projects', { viewTransition: true })
+                }}
+              >
+                Unarchive project
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                className="w-full text-[var(--ink-3)]"
+                onClick={() => {
+                  archiveProject(project.id)
+                  navigate('/archive', { viewTransition: true })
+                }}
+              >
+                Archive project
+              </Button>
+            )}
+          </aside>
         </div>
-      </div>
+      </>
       )}
     </div>
   )
 }
-

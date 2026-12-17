@@ -29,6 +29,7 @@ export function TaskCommentThread({
   onDelete,
   collapsible = true,
   label = 'Comments',
+  autoFocus = false,
 }: {
   comments: TaskComment[]
   names: Map<string, string>
@@ -38,6 +39,8 @@ export function TaskCommentThread({
   onDelete: (commentId: string) => void
   collapsible?: boolean
   label?: string
+  /** Focus the composer when the thread mounts, for one-click "add a note". */
+  autoFocus?: boolean
 }) {
   const [open, setOpen] = useState(!collapsible)
   const [vt, setVt] = useState(false)
@@ -53,6 +56,13 @@ export function TaskCommentThread({
   useEffect(() => {
     if (open && collapsible && empty) composerRef.current?.focus()
   }, [open, collapsible, empty])
+
+  useEffect(() => {
+    if (!autoFocus) return
+    // Wait a frame so the row's expand animation has a box to scroll to.
+    const frame = requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: false }))
+    return () => cancelAnimationFrame(frame)
+  }, [autoFocus])
 
   const submit = () => {
     if (!draft.trim()) return
