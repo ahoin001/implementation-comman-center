@@ -86,13 +86,13 @@ export function ProjectDetailPage() {
     }, reduceMotion)
   }, [reduceMotion, setParams])
 
+  // Step changes stay inside the kickoff panel: no page-level view transition, so only the
+  // script content moves and the panel itself never redraws.
   const goStep = useCallback(
     (step: string) => {
-      runViewTransition(() => {
-        setParams({ call: 'kickoff', step }, { replace: true })
-      }, reduceMotion)
+      setParams({ call: 'kickoff', step }, { replace: true })
     },
-    [reduceMotion, setParams]
+    [setParams]
   )
 
 

@@ -1062,8 +1062,33 @@ button.project-card {
 .kickoff {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 132px);
+  height: calc(100dvh - 132px);
+  min-height: 560px;
   overflow: hidden;
+}
+
+.kickoff-top-end {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  flex: none;
+}
+
+.kickoff-view.seg {
+  padding: 3px;
+}
+
+.kickoff-view.seg button {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.kickoff-view-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .kickoff-top {
@@ -1104,7 +1129,7 @@ button.project-card {
 }
 
 .kickoff-progress {
-  margin-left: auto;
+  margin: 0;
   flex: none;
   font-family: var(--mono);
   font-size: 12px;
@@ -1126,11 +1151,10 @@ button.project-card {
 }
 
 .kickoff-rail {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  max-height: calc(100dvh - 220px);
+  position: relative;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 12px 10px 18px;
   border-right: 1px solid var(--line-soft);
 }
@@ -1160,11 +1184,18 @@ button.project-card {
 }
 
 .kickoff-step {
+  position: relative;
+  isolation: isolate;
   border-radius: 12px;
 }
 
-.kickoff-step.is-current {
+.kickoff-step-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--surface-2);
+  pointer-events: none;
 }
 
 .kickoff-step.is-nested .kickoff-step-go {
@@ -1194,6 +1225,7 @@ button.project-card {
 }
 
 .kickoff-mark {
+  transition: border-color 0.25s var(--ease), background 0.25s var(--ease), box-shadow 0.25s var(--ease);
   display: grid;
   place-items: center;
   width: 14px;
@@ -1256,8 +1288,245 @@ button.project-card {
 }
 
 .kickoff-stage {
+  position: relative;
   min-width: 0;
-  padding: 22px 28px 8px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 28px 24px;
+}
+
+/* Full view: every step in one scroll. */
+.kickoff-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 40vh;
+}
+
+.kickoff-section {
+  scroll-margin-top: 12px;
+}
+
+.kickoff-section + .kickoff-section {
+  padding-top: 28px;
+  border-top: 1px dashed var(--line);
+}
+
+.kickoff-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+}
+
+.kickoff-section-chapter {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.kickoff-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  color: var(--ink-2);
+  transition: color 0.25s var(--ease);
+}
+
+.kickoff-section.is-current .kickoff-section-title {
+  color: var(--ink);
+}
+
+/* What you can say */
+.kickoff-say {
+  max-width: 68ch;
+  margin-bottom: 10px;
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--prism-a) 22%, var(--line-soft));
+  background: color-mix(in srgb, var(--prism-a) 6%, var(--surface));
+}
+
+.kickoff-say-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--prism-a) 70%, var(--ink-2));
+}
+
+.kickoff-say-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kickoff-say-line {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.kickoff-say-line.is-ask {
+  position: relative;
+  padding-left: 16px;
+}
+
+.kickoff-say-line.is-ask::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.72em;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--prism-a) 60%, var(--ink-3));
+}
+
+.kickoff-say-line.is-if {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
+.kickoff-say-line[data-depth='1'],
+.kickoff-say-aside[data-depth='1'] {
+  margin-left: 16px;
+}
+
+.kickoff-say-line[data-depth='2'],
+.kickoff-say-aside[data-depth='2'] {
+  margin-left: 32px;
+}
+
+.kickoff-say-aside {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.kickoff-say-aside p {
+  margin: 0;
+}
+
+.kickoff-say-aside-title {
+  margin-bottom: 2px !important;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Call notes: one drawer that stays docked across every step. */
+.kickoff-notes {
+  flex: none;
+  border-top: 1px solid var(--line-soft);
+  background: var(--card);
+}
+
+.kickoff-notes-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kickoff-notes-bar:hover {
+  color: var(--ink);
+}
+
+.kickoff-notes-bar:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(109, 123, 255, 0.25);
+}
+
+.kickoff-notes-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.kickoff-notes-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+}
+
+.kickoff-notes-chev {
+  margin-left: auto;
+  color: var(--ink-3);
+  transition: transform 0.3s var(--ease);
+}
+
+.kickoff-notes.is-open .kickoff-notes-chev {
+  transform: rotate(180deg);
+}
+
+.kickoff-notes-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.32s var(--ease);
+}
+
+.kickoff-notes-drawer > div {
+  overflow: hidden;
+}
+
+.kickoff-notes.is-open .kickoff-notes-drawer {
+  grid-template-rows: 1fr;
+}
+
+.kickoff-notes:not(.is-open) .kickoff-notes-drawer > div {
+  visibility: hidden;
+  transition: visibility 0s 0.32s;
+}
+
+.kickoff-notes-area {
+  display: block;
+  width: calc(100% - 36px);
+  height: 140px;
+  margin: 0 18px 12px;
+  padding: 10px 12px;
+  resize: vertical;
+  min-height: 80px;
+  max-height: 40dvh;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.kickoff-notes-area:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--prism-a) 45%, var(--line));
+  box-shadow: 0 0 0 4px rgba(109, 123, 255, 0.12);
 }
 
 .kickoff-sheet {
@@ -1392,8 +1661,7 @@ button.project-card {
 }
 
 .kickoff-foot {
-  position: sticky;
-  bottom: 0;
+  flex: none;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -1407,11 +1675,15 @@ button.project-card {
 @media (max-width: 960px) {
   .kickoff-body {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .kickoff-top {
+    flex-wrap: wrap;
   }
 
   .kickoff-rail {
-    position: static;
-    max-height: 220px;
+    max-height: 160px;
     border-right: 0;
     border-bottom: 1px solid var(--line-soft);
   }
@@ -1769,6 +2041,8 @@ button.project-card {
 
   .plan-comment-drawer,
   .kickoff-follow,
+  .kickoff-notes-drawer,
+  .kickoff-notes-chev,
   .expand-panel {
     transition: none;
   }
