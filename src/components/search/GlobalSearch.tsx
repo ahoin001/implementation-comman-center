@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/Input'
 import { Panel } from '@/components/ui/Panel'
@@ -12,6 +12,7 @@ export function GlobalSearch({ className }: { className?: string }) {
   const [open, setOpen] = useState(false)
   const [localQuery, setLocalQuery] = useState('')
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const containerRef = useRef<HTMLDivElement>(null)
   const setSearchQuery = useStore((s) => s.setSearchQuery)
   const projects = useActiveProjects()
@@ -42,14 +43,16 @@ export function GlobalSearch({ className }: { className?: string }) {
   const handleSelect = (projectId: string) => {
     setOpen(false)
     setLocalQuery('')
-    navigate(`/projects/${projectId}`)
+    navigate(`/projects/${projectId}`, {
+      viewTransition: pathname !== `/projects/${projectId}`,
+    })
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setSearchQuery(localQuery)
     setOpen(false)
-    navigate('/projects')
+    navigate('/projects', { viewTransition: pathname !== '/projects' })
   }
 
   return (

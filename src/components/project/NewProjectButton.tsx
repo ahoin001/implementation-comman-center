@@ -34,7 +34,7 @@ export function NewProjectButton() {
     setContactName('')
     setContactEmail('')
     setLaunchDate('')
-    navigate(`/projects/${id}`)
+    navigate(`/projects/${id}`, { viewTransition: true })
   }
 
   return (

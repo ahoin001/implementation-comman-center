@@ -1,29 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { LayoutGroup } from 'framer-motion'
-import { settleViewTransition, wasViewTransition, markViewTransition } from '@/lib/viewTransition'
+import { isViewTransitionActive } from '@/lib/viewTransition'
 import { Sidebar, MobileNav } from './Navigation'
 import { ProfileChip } from './ProfileChip'
 
+/** A view transition already animates the page in. Without one, the page rises on its own. */
 function PageFrame({ children }: { children: ReactNode }) {
-  const [quiet] = useState(wasViewTransition)
-
-  useEffect(() => {
-    const timer = window.setTimeout(settleViewTransition, 50)
-    return () => window.clearTimeout(timer)
-  }, [])
-
+  const [quiet] = useState(isViewTransitionActive)
   return <div className={quiet ? 'page-settled' : 'page-in'}>{children}</div>
 }
 
 export function AppLayout() {
   const location = useLocation()
-
-  useEffect(() => {
-    const onPop = () => markViewTransition()
-    window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
-  }, [])
 
   return (
     <LayoutGroup id="app">

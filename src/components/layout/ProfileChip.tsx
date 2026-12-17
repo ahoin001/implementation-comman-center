@@ -68,6 +68,7 @@ export function ProfileChip({ docked = false }: { docked?: boolean }) {
           </div>
           <Link
             to="/settings"
+            viewTransition
             role="menuitem"
             onClick={() => setOpen(false)}
             className="nav-item"

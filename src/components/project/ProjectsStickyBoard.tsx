@@ -173,6 +173,7 @@ export function ProjectsStickyBoard({ projects, onAddSticky }: ProjectsStickyBoa
               <Link
                 key={`${project.id}-${note.id}`}
                 to={`/projects/${project.id}`}
+                viewTransition
                 className={cn(
                   'shrink-0 w-[220px] rounded-[var(--radius-md)] border p-3 transition-[transform,box-shadow] duration-150',
                   'hover:shadow-md hover:shadow-black/5 dark:hover:shadow-black/20 active:scale-[0.98]',

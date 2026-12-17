@@ -60,6 +60,7 @@ export function ArchivePage() {
             >
               <Link
                 to={`/projects/${project.id}`}
+                viewTransition
                 className="flex flex-1 min-w-0 items-center gap-4 transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.99]"
               >
                 <ProgressRing
@@ -87,7 +88,7 @@ export function ArchivePage() {
                 className="shrink-0"
                 onClick={() => {
                   unarchiveProject(project.id)
-                  navigate(`/projects/${project.id}`)
+                  navigate(`/projects/${project.id}`, { viewTransition: true })
                 }}
               >
                 <ArchiveRestore className="h-4 w-4" />

@@ -12,7 +12,7 @@ import {
 } from '@/lib/launchTemplate'
 import { calculateHealth, getDaysRemaining } from '@/lib/health'
 import { projectListPath } from '@/lib/projectGlance'
-import { markViewTransition, runViewTransition } from '@/lib/viewTransition'
+import { runViewTransition } from '@/lib/viewTransition'
 import { kickoffProgress, normalizeKickoff, visibleSteps } from '@/lib/kickoffScript'
 import { ProjectTitle } from '@/components/project/ProjectIdentity'
 import { HealthBadge } from '@/components/ui/HealthBadge'
@@ -158,7 +158,6 @@ export function ProjectDetailPage() {
             (location.state as { from?: string } | null)?.from
           )}
           viewTransition
-          onClick={markViewTransition}
           className="eyebrow text-[var(--ink-3)] hover:text-[var(--ink)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -355,7 +354,7 @@ export function ProjectDetailPage() {
               className="w-full"
               onClick={() => {
                 unarchiveProject(project.id)
-                navigate('/projects')
+                navigate('/projects', { viewTransition: true })
               }}
             >
               Unarchive Project
@@ -366,7 +365,7 @@ export function ProjectDetailPage() {
               className="w-full"
               onClick={() => {
                 archiveProject(project.id)
-                navigate('/archive')
+                navigate('/archive', { viewTransition: true })
               }}
             >
               Archive Project
