@@ -36,7 +36,7 @@ export async function signIn(email: string, password: string) {
   if (!data.session || !data.user) {
     throw new Error('Check your email to confirm this account, then sign in.')
   }
-  setActorId(data.user.id)
+  setActorId(data.user.id, data.user.email ?? null)
   await ensureProfile(data.user)
   return data.session
 }
@@ -52,7 +52,7 @@ export async function signUp(displayName: string, email: string, password: strin
   if (!data.session || !data.user) {
     return { needsConfirmation: true as const }
   }
-  setActorId(data.user.id)
+  setActorId(data.user.id, data.user.email ?? null)
   await ensureProfile(data.user, name)
   return { needsConfirmation: false as const }
 }

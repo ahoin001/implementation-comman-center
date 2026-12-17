@@ -58,6 +58,7 @@ const raw: Omit<LaunchTemplateTask, 'sort'>[] = [
   { key: 'send_final_export', phaseKey: 'prelaunch', groupKey: 'data', title: 'Send final data export', description: 'Client sends the final data export, excluding CVs and resumes.', party: 'client', defaultStatus: 'not_started' },
   { key: 'send_resumes', phaseKey: 'prelaunch', groupKey: 'data', title: 'Send CVs and resumes', description: 'Client sends resume files when the site will include them.', party: 'client', defaultStatus: 'not_started' },
   { key: 'import_final_data', phaseKey: 'prelaunch', groupKey: 'data', title: 'Import final data', description: 'Web Scribble imports the final data export.', party: 'webscribble', defaultStatus: 'not_started' },
+  { key: 'backfill_jobs', phaseKey: 'prelaunch', groupKey: 'data', title: 'Job backfill', description: 'Confirm and add jobs from titles provided by client.', party: 'webscribble', defaultStatus: 'not_started' },
   { key: 'confirm_thrive', phaseKey: 'prelaunch', groupKey: 'integrations', title: 'Confirm Higher Logic Thrive Jobs', description: 'Client confirms whether the Thrive Jobs integration should be turned on. Mark N/A if they do not want it.', party: 'client', defaultStatus: 'not_started' },
   { key: 'thrive_credentials', phaseKey: 'prelaunch', groupKey: 'integrations', title: 'Provide Thrive Jobs test credentials', description: 'Needed only when the Thrive Jobs integration is on.', party: 'client', defaultStatus: 'not_started' },
   { key: 'setup_thrive', phaseKey: 'prelaunch', groupKey: 'integrations', title: 'Set up and test Thrive Jobs', description: 'Web Scribble configures and tests the integration when it is in scope.', party: 'webscribble', defaultStatus: 'not_started' },
@@ -76,6 +77,8 @@ const raw: Omit<LaunchTemplateTask, 'sort'>[] = [
   { key: 'job_categories', phaseKey: 'prelaunch', groupKey: 'site', title: 'Provide job categories', description: 'Client shares preferred categories. Web Scribble defaults can be customized.', party: 'client', defaultStatus: 'not_started' },
   { key: 'site_copy', phaseKey: 'prelaunch', groupKey: 'site', title: 'Provide site copy', description: 'Client reviews copy and sends edits.', party: 'client', defaultStatus: 'not_started' },
   { key: 'career_tools', phaseKey: 'prelaunch', groupKey: 'site', title: 'Confirm career tools', description: 'Career advice, guides, interview coach, and offer analyzer, and whether coach tools are gated.', party: 'client', defaultStatus: 'not_started' },
+  { key: 'setup_career_tools', phaseKey: 'prelaunch', groupKey: 'site', title: 'Career tools setup', description: 'Set up career center tools as desired by client.', party: 'webscribble', defaultStatus: 'not_started' },
+  { key: 'gate_member_features', phaseKey: 'prelaunch', groupKey: 'site', title: 'Gate member features', description: 'Determine and set which tools should be gatekept to paying members.', party: 'webscribble', defaultStatus: 'not_started' },
   { key: 'ofccp', phaseKey: 'prelaunch', groupKey: 'site', title: 'Confirm OFCCP', description: 'Client decides whether Office of Federal Contract Compliance Programs support is enabled.', party: 'client', defaultStatus: 'not_started' },
   { key: 'faqs', phaseKey: 'prelaunch', groupKey: 'site', title: 'Review and curate FAQs', description: 'Client updates FAQs when they want changes.', party: 'client', defaultStatus: 'as_needed' },
   { key: 'career_advice', phaseKey: 'prelaunch', groupKey: 'site', title: 'Review career advice articles', description: 'Default articles arrive by RSS. Client can hide them or add their own in Smartway.', party: 'client', defaultStatus: 'as_needed' },
@@ -113,6 +116,7 @@ export const LEGACY_STATUS_SOURCES: Record<string, string> = {
   develop_offers: 'pricing_plan',
   approve_offers: 'pricing_plan',
   [CAREER_CENTER_LAUNCH_KEY]: 'launch',
+  backfill_jobs: 'job_backfill',
 }
 
 export const MAPPED_LEGACY_KEYS = new Set(Object.values(LEGACY_STATUS_SOURCES))
@@ -143,7 +147,15 @@ export const IMPLEMENTATION_TASK_KEYS = new Set([
   'conduct_smartway_training',
   'sso_credentials',
   'setup_sso',
+  'backfill_jobs',
+  'setup_career_tools',
+  'gate_member_features',
 ])
+
+/** Tasks Alex works on when onboarding a project: implementation work plus the setup steps added for the Alex view. */
+export function isAlexTask(task: { key: string; party: LaunchParty; groupKey: string }): boolean {
+  return taskTeamRole(task) === 'implementation'
+}
 
 export type TeamRole = 'implementation' | 'csm'
 
