@@ -16,7 +16,7 @@ import { runViewTransition } from '@/lib/viewTransition'
 import { kickoffProgress, normalizeKickoff, visibleSteps } from '@/lib/kickoffScript'
 import { ProjectTitle } from '@/components/project/ProjectIdentity'
 import { HealthBadge } from '@/components/ui/HealthBadge'
-import { LaunchBoard } from '@/components/project/LaunchBoard'
+import { LaunchBoard, OPEN_TASK_EVENT } from '@/components/project/LaunchBoard'
 import { KickoffCall } from '@/components/project/KickoffCall'
 import { ClientDeliverablesPanel } from '@/components/project/ClientDeliverablesPanel'
 import { QuickLinks } from '@/components/project/QuickLinks'
@@ -122,6 +122,10 @@ export function ProjectDetailPage() {
   const daysRemaining = getDaysRemaining(project.launchDate)
   const inProgress = live.filter((task) => task.status === 'in_progress').length
   const notStarted = live.filter((task) => task.status === 'not_started').length
+  const openTask = (taskId: string) => {
+    window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { taskId } }))
+  }
+
   const heroClass = cn('rise project-hero', heroTransition && 'vt-project')
 
   return (
@@ -249,7 +253,11 @@ export function ProjectDetailPage() {
           <aside className="pd-rail">
             <div className="rise" style={{ animationDelay: '40ms' }}>
               <NotesPanel
+                projectId={project.id}
                 notes={project.notes}
+                tasks={live}
+                names={new Map(profiles.map((profile) => [profile.id, profile.displayName]))}
+                onOpenTask={openTask}
                 currentUserId={currentUserId}
                 onAdd={(content, severity) => addNote(project.id, content, { severity })}
                 onUpdate={(noteId, updates) => updateNote(project.id, noteId, updates)}
