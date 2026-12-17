@@ -5,6 +5,8 @@ export interface KickoffRecord {
   hiddenSteps: string[]
   hiddenPrompts: string[]
   answers: Record<string, string>
+  /** Freeform notes taken during the call, across every step. */
+  notes: string
 }
 
 export type KickoffSync = 'launchDate' | 'contactName' | 'contactEmail' | 'sso'
@@ -35,9 +37,25 @@ export interface KickoffBlock {
   cue?: string
 }
 
+/**
+ * One line of the "What you can say" script.
+ * - say: a sentence to say as written
+ * - ask: a question to ask
+ * - if: a branch label ("If yes"), followed by deeper lines
+ * - aside: a short explainer to have ready (title + text)
+ */
+export interface KickoffSayLine {
+  kind: 'say' | 'ask' | 'if' | 'aside'
+  text: string
+  title?: string
+  depth?: 0 | 1 | 2
+}
+
 export interface KickoffStep {
   id: string
   title: string
+  /** Template of what we usually say for this agenda point. */
+  say?: KickoffSayLine[]
   blocks: KickoffBlock[]
   prompts: KickoffPrompt[]
 }
@@ -63,6 +81,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'intro',
         title: 'Introductions',
+        say: [
+          {
+            kind: 'say',
+            text: 'I’m Alexander Hoinville. I’m part of the implementation specialist team and the customer support team here at Web Scribble. I’ll be handling the branding and functionality of your career center, and I’ll be one of the primary contacts for your users and your team for any issues you come across, to make sure everything is running smoothly.',
+          },
+        ],
         blocks: [
           {
             cue: 'Ask each person on the Web Scribble team to introduce themselves and their role, then ask the client-side participants to do the same.',
@@ -86,6 +110,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'framing',
         title: 'Framing the conversation',
+        say: [
+          {
+            kind: 'say',
+            text: 'These kickoff calls are typically to lay an initial foundation, set expectations, and talk through some requirements. Don’t worry about taking a lot of notes. We email a follow-up document that outlines the deliverables we need, along with instructions for any action we need from your end. And of course, you can reach out any time with questions.',
+          },
+        ],
         blocks: [
           {
             read: 'Today, we’ll be getting to know you better and covering the information we need to get your career center up and running, what we need you to review and approve prior to launch, and the next steps between now and launch.',
@@ -112,6 +142,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'contacts',
         title: 'Key contacts',
+        say: [
+          {
+            kind: 'ask',
+            text: 'On that note, who should we treat as the main contact to reach out to for things related to this project?',
+          },
+        ],
         blocks: [
           {
             read: 'We are excited to be partnering with you, and we want to be sure we have the key contact information for your team.',
@@ -151,6 +187,16 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'know',
         title: 'Getting to know you',
+        say: [
+          {
+            kind: 'ask',
+            text: 'One thing we like to ask is: what are your goals for the career center? A common goal is increasing member value. For that, we can give member employers discounted posting rates, or give member job seekers first access to jobs for a set number of days before non-members. Things that add value to being a member with you. We’re just trying to align with you and find where our tools can help with the goals you have.',
+          },
+          {
+            kind: 'ask',
+            text: 'Is there anything you feel we should know about your organization? For example, member structure. Will it be a members-only site, or maybe only employers as members? What does your vision look like, so the career center feels like a proper extension of your site?',
+          },
+        ],
         blocks: [
           {
             read: 'Our colleagues on the sales team have shared some foundational knowledge. We would like to learn more, and to hear it directly from you.',
@@ -182,6 +228,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'vendor',
         title: 'Previous vendor',
+        say: [
+          {
+            kind: 'ask',
+            text: 'When is your contract up with your current vendor, and have they been given notice that you won’t be extending with them?',
+          },
+        ],
         blocks: [
           {
             cue: 'Ask this only when they are leaving another career-center vendor.',
@@ -231,6 +283,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'launch',
         title: 'Launch date',
+        say: [
+          {
+            kind: 'ask',
+            text: 'What target date do you have in mind to launch this career center?',
+          },
+        ],
         blocks: [],
         prompts: [
           {
@@ -251,6 +309,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'branding',
         title: 'Branding',
+        say: [
+          {
+            kind: 'say',
+            text: 'We pulled some colors and assets from your main site, but none of this is final. In the follow-up email we mentioned, we’ll provide image dimensions so you can give us hero images for these pages, and we’ll request branding guidelines and logos so the career center better matches your brand.',
+          },
+        ],
         blocks: [
           {
             read: 'To keep the career center and related materials aligned with your branding, we will need brand guidelines, your logo in eps, jpg, and png, and guidance on imagery. You can also send us images to use.',
@@ -271,6 +335,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'data',
         title: 'Data',
+        say: [
+          {
+            kind: 'ask',
+            text: 'To make sure the new career center hits the ground running, do you have data like jobs, job seekers, employers, and orders that we can import, for a smooth transition to the new board?',
+          },
+        ],
         blocks: [
           {
             read: 'To build the new career center, we gather transactional data and data about existing employers, job seekers, and active job postings, so they move over smoothly. We also need Google Analytics data.',
@@ -301,6 +371,20 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'technical',
         title: 'Technical',
+        say: [
+          {
+            kind: 'ask',
+            text: 'Will you be keeping the current career center URL, or changing it? This isn’t a blocker, and you’re free to change it, so no pressure.',
+          },
+          { kind: 'ask', text: 'What AMS are you currently using?' },
+          { kind: 'ask', text: 'Do you use Higher Logic?' },
+          { kind: 'if', text: 'If yes', depth: 1 },
+          { kind: 'ask', text: 'Are you on the Thrive version of the Higher Logic community platform?', depth: 2 },
+          { kind: 'ask', text: 'If they are on Thrive: do you want the Thrive Jobs integration?', depth: 2 },
+          { kind: 'ask', text: 'Do you want SSO turned on?', depth: 2 },
+          { kind: 'if', text: 'If no', depth: 1 },
+          { kind: 'ask', text: 'Are you considering using Higher Logic Thrive?', depth: 2 },
+        ],
         blocks: [],
         prompts: [
           {
@@ -383,6 +467,26 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'revenue',
         title: 'Revenue, offers, and pricing',
+        say: [
+          {
+            kind: 'say',
+            text: 'I’ll let Lacey get a word in here and talk about revenue strategy.',
+          },
+          {
+            kind: 'say',
+            text: 'We will analyze your transaction history to develop optimized offers and pricing. Lacey may be the one most in contact with you for getting this right and setting expectations. But a few quick questions help us here.',
+          },
+          { kind: 'ask', text: 'Do you want to offer member and non-member pricing, or just one set of prices?', depth: 1 },
+          { kind: 'ask', text: 'Are you planning to offer any special types of postings, such as internships or volunteer roles?', depth: 1 },
+          { kind: 'ask', text: 'Do you want to offer the Job Watch benefit?', depth: 1 },
+          {
+            kind: 'aside',
+            title: 'What is Job Watch',
+            text: 'Job Watch is a paid posting upgrade for employers. The employer’s job is sent to your members and registered job seekers in a monthly email. The association gets an email it can send for free, and the employer gets repeated exposure instead of a one-time listing.',
+            depth: 1,
+          },
+          { kind: 'ask', text: 'Are you OK with ads appearing on your career center?', depth: 1 },
+        ],
         blocks: [
           {
             cue: 'Offer the resume database and bundled advertising only if they have it today or they ask for it.',
@@ -489,6 +593,12 @@ export const KICKOFF: KickoffChapter[] = [
       {
         id: 'wrap',
         title: 'Wrap-up and next steps',
+        say: [
+          {
+            kind: 'say',
+            text: 'Alright, like we mentioned before, we’ll send a follow-up doc that outlines a lot of what we talked about today, as well as the deliverables and instructions for what we need to get the project to the finish line. If you have any questions, we can knock some of those out now. But again, we have a really open-door policy, so feel free to reach out any time between now and your launch, or even after. We’re always happy to help.',
+          },
+        ],
         blocks: [
           {
             read: 'I will send an email after this call that recaps what we need to move site setup and design forward. I will be your key contact for technical questions, and I will collect key data, your ACH and W-9 forms, and the other setup and design information.',
@@ -531,7 +641,7 @@ export const KICKOFF: KickoffChapter[] = [
 ]
 
 export function emptyKickoff(): KickoffRecord {
-  return { hiddenChapters: [], hiddenSteps: [], hiddenPrompts: [], answers: {} }
+  return { hiddenChapters: [], hiddenSteps: [], hiddenPrompts: [], answers: {}, notes: '' }
 }
 
 function asIdList(value: unknown): string[] {
@@ -552,6 +662,7 @@ export function normalizeKickoff(raw: unknown): KickoffRecord {
     hiddenSteps: asIdList(value.hiddenSteps),
     hiddenPrompts: asIdList(value.hiddenPrompts),
     answers,
+    notes: typeof value.notes === 'string' ? value.notes : '',
   }
 }
 

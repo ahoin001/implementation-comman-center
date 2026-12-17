@@ -1,5 +1,5 @@
 import type { Project } from '@/types'
-import { kickoffNotes } from '@/lib/kickoffScript'
+import { kickoffNotes, normalizeKickoff } from '@/lib/kickoffScript'
 import { Button } from '@/components/ui/Button'
 import { Panel } from '@/components/ui/Panel'
 
@@ -13,17 +13,19 @@ export function KickoffNotes({
   onOpenStep: (stepId: string) => void
 }) {
   const groups = kickoffNotes(project)
+  const callNotes = normalizeKickoff(project.kickoff).notes.trim()
+  const hasNotes = groups.length > 0 || callNotes.length > 0
 
   return (
     <Panel pad="md">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold tracking-tight text-[var(--ink)]">Kickoff notes</h2>
-        <Button type="button" size="sm" variant={groups.length > 0 ? 'ghost' : 'default'} onClick={onOpen}>
-          {groups.length > 0 ? 'Open script' : 'Kickoff call'}
+        <Button type="button" size="sm" variant={hasNotes ? 'ghost' : 'default'} onClick={onOpen}>
+          {hasNotes ? 'Open script' : 'Kickoff call'}
         </Button>
       </div>
 
-      {groups.length === 0 ? (
+      {!hasNotes ? (
         <p className="mt-3 max-w-prose text-sm leading-6 text-[var(--ink-3)]">
           Notes from the kickoff show up here. Launch date, the day-to-day contact, and SSO stay on the project.
         </p>
@@ -48,6 +50,12 @@ export function KickoffNotes({
               </dl>
             </section>
           ))}
+          {callNotes && (
+            <section>
+              <h3 className="text-sm font-semibold tracking-tight text-[var(--ink)]">Call notes</h3>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[var(--ink)]">{callNotes}</p>
+            </section>
+          )}
         </div>
       )}
     </Panel>
