@@ -1,4 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom'
+import { motion, useReducedMotion } from 'framer-motion'
+import { motion as motionTokens } from '@/lib/motion'
 import { BrandMark, Icon } from '@/design-system/react'
 import type { IconName } from '@/design-system/react'
 import { ProfileChip } from './ProfileChip'
@@ -22,6 +24,19 @@ function isNavActive(to: string, pathname: string) {
   return pathname === to || pathname.startsWith(`${to}/`)
 }
 
+/** One pill that glides to the active item instead of two backgrounds fading in and out. */
+function NavPill({ id }: { id: string }) {
+  const reduce = useReducedMotion()
+  return (
+    <motion.span
+      layoutId={id}
+      className="nav-pill"
+      aria-hidden
+      transition={reduce ? { duration: 0 } : motionTokens.morph}
+    />
+  )
+}
+
 export function Sidebar() {
   const location = useLocation()
 
@@ -40,7 +55,14 @@ export function Sidebar() {
         {visibleNav.map(({ to, label, icon }) => {
           const isActive = isNavActive(to, location.pathname)
           return (
-            <NavLink key={to} to={to} className={cn('nav-item', isActive && 'on')}>
+            <NavLink
+              key={to}
+              to={to}
+              viewTransition={location.pathname !== to}
+              data-pill=""
+              className={cn('nav-item', isActive && 'on')}
+            >
+              {isActive && <NavPill id="nav-pill" />}
               <Icon name={icon} />
               <span className="min-w-0 flex-1 truncate">{label}</span>
             </NavLink>
@@ -83,7 +105,14 @@ export function MobileNav() {
       {visibleNav.map(({ to, label, icon }) => {
         const isActive = isNavActive(to, location.pathname)
         return (
-          <NavLink key={to} to={to} className={cn('nav-item', isActive && 'on')}>
+          <NavLink
+            key={to}
+            to={to}
+            viewTransition={location.pathname !== to}
+            data-pill=""
+            className={cn('nav-item', isActive && 'on')}
+          >
+            {isActive && <NavPill id="dock-pill" />}
             <Icon name={icon} />
             <span>{label}</span>
           </NavLink>
