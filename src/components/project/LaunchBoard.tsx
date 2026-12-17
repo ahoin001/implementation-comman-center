@@ -40,6 +40,11 @@ type TaskOwner = 'any' | 'client' | 'webscribble'
 type TaskRole = 'any' | 'implementation' | 'csm'
 type BoardLayout = 'checklist' | 'plan' | 'alex'
 
+/** Window event that opens a task on the board, e.g. from a note in the Notes rail. */
+export const OPEN_TASK_EVENT = 'icc:open-task'
+
+const IMPORT_KEYS = new Set(['import_initial_data', 'import_final_data'])
+
 /** v2 so the Alex default applies once even if an older choice was saved. */
 const LAYOUT_KEY = 'icc-task-layout-v2'
 
@@ -214,6 +219,42 @@ export function LaunchBoard({
 
   const setAllGroups = (open: boolean) =>
     setOpenGroupKeys(open ? shownGroups.map(({ group }) => group.key) : [])
+
+  const openTaskRef = useRef<(taskId: string) => void>(() => {})
+  openTaskRef.current = (taskId: string) => {
+    const task = tasks.find((item) => item.id === taskId)
+    if (!task || task.legacy) return
+    if (!matches(task)) {
+      setScope('all')
+      setOwner('any')
+      setRole('any')
+      setQuery('')
+      setPhaseKey(null)
+      if (layout === 'alex' && !isAlexTask(task)) setLayout('checklist')
+      if (layout === 'plan') setLayout('checklist')
+    } else if (layout === 'plan') {
+      setLayout('checklist')
+    }
+    const base = currentOpenKeys()
+    if (!base.includes(task.groupKey)) setOpenGroupKeys([...base, task.groupKey])
+    const rowId = IMPORT_KEYS.has(task.key) ? 'import-data' : task.id
+    setNoteFocusId(null)
+    setOpenId(rowId)
+    window.setTimeout(() => {
+      document
+        .getElementById(`task-row-${rowId}`)
+        ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
+    }, 60)
+  }
+
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const taskId = (event as CustomEvent<{ taskId: string }>).detail?.taskId
+      if (taskId) openTaskRef.current(taskId)
+    }
+    window.addEventListener(OPEN_TASK_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen)
+  }, [])
 
   const overall = rollupStatuses(groupSummaries.flatMap(({ all }) => all.map((task) => task.status)))
   const groupsDone = groupSummaries.filter(({ rollup }) => rollup.state === 'done').length
@@ -937,7 +978,7 @@ const TaskRow = memo(function TaskRow({
   const assignee = task.assigneeId ? names.get(task.assigneeId) : undefined
 
   return (
-    <div className={cn('tk-row', open && 'is-open')} data-status={task.status}>
+    <div id={`task-row-${task.id}`} className={cn('tk-row', open && 'is-open')} data-status={task.status}>
       <div className="tk-line">
         <StatusMark
           status={task.status}
@@ -1008,7 +1049,7 @@ const ImportDataRow = memo(function ImportDataRow({
   const noteCount = initial.comments.length + finalTask.comments.length
 
   return (
-    <div className={cn('tk-row', open && 'is-open')} data-status={rowStatus}>
+    <div id="task-row-import-data" className={cn('tk-row', open && 'is-open')} data-status={rowStatus}>
       <div className="tk-line">
         <GroupBadge rollup={rollup} size={20} />
         <button type="button" onClick={() => onToggle('import-data')} aria-expanded={open} className="tk-main">

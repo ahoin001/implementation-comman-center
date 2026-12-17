@@ -1,70 +1,109 @@
-import { useMemo, useState } from 'react'
-import { Pin, Pencil, Trash2, Check, X } from 'lucide-react'
-import type { Note, NoteSeverity } from '@/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Pencil, Pin, Trash2, X } from 'lucide-react'
+import {
+  differenceInCalendarDays,
+  format,
+  formatDistanceToNowStrict,
+  isToday,
+  isYesterday,
+  parseISO,
+} from 'date-fns'
+import type { LaunchTask, Note, NoteSeverity } from '@/types'
 import { NOTE_SEVERITIES, NOTE_SEVERITY_LABELS } from '@/types'
-import { Card, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
-import { format, parseISO } from 'date-fns'
 import { cn } from '@/lib/utils'
 
+/**
+ * Notes is the catch-up log for a project. It answers "what happened and what do I
+ * need to remember" when Alex comes back to a project:
+ * - Keep in mind: pinned, Warning and Urgent notes. These also surface on the Projects list.
+ * - Timeline: project notes, call notes and every task note, newest first, by day.
+ * - New since your last visit: items other people added after you last opened the project.
+ */
+
 interface NotesPanelProps {
+  projectId: string
   notes: Note[]
+  tasks?: LaunchTask[]
+  names?: Map<string, string>
   currentUserId?: string | null
   onAdd: (content: string, severity: NoteSeverity) => void
   onUpdate: (noteId: string, updates: { content?: string; severity?: NoteSeverity }) => void
   onDelete: (noteId: string) => void
   onTogglePin: (noteId: string) => void
+  onOpenTask?: (taskId: string) => void
 }
 
-const SEVERITY_RANK: Record<NoteSeverity, number> = {
-  urgent: 0,
-  warning: 1,
-  info: 2,
-}
+type LogFilter = 'all' | 'project' | 'tasks'
 
-const severityBorder: Record<NoteSeverity, string> = {
-  info: 'border-[var(--color-accent)]/40',
-  warning: 'border-[var(--color-warning)]',
-  urgent: 'border-[var(--color-danger)]',
-}
+type LogItem =
+  | { kind: 'note'; id: string; at: string; note: Note }
+  | { kind: 'task'; id: string; at: string; task: LaunchTask; body: string; userId: string }
 
-const severityBadge: Record<NoteSeverity, string> = {
-  info: 'bg-[var(--color-accent)]/10 text-[var(--color-accent)]',
-  warning: 'bg-[var(--color-warning)]/15 text-[var(--color-warning)]',
-  urgent: 'bg-[var(--color-danger)]/10 text-[var(--color-danger)]',
-}
+const SEVERITY_RANK: Record<NoteSeverity, number> = { urgent: 0, warning: 1, info: 2 }
 
-const severityChipActive: Record<NoteSeverity, string> = {
-  info: 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] ring-[var(--color-accent)]/30',
-  warning: 'bg-[var(--color-warning)]/15 text-[var(--color-warning)] ring-[var(--color-warning)]/30',
-  urgent: 'bg-[var(--color-danger)]/10 text-[var(--color-danger)] ring-[var(--color-danger)]/30',
-}
+const SEEN_PREFIX = 'icc-notes-seen:'
 
 function noteSeverity(note: Note): NoteSeverity {
   return note.severity ?? 'info'
 }
 
-function SeverityPicker({
-  value,
-  onChange,
-}: {
-  value: NoteSeverity
-  onChange: (severity: NoteSeverity) => void
-}) {
+/** Reads when this project was last opened, then marks it seen when the page closes. */
+function useLastSeen(projectId: string) {
+  const [baseline] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(SEEN_PREFIX + projectId)
+    } catch {
+      return null
+    }
+  })
+
+  useEffect(() => {
+    const mark = () => {
+      try {
+        localStorage.setItem(SEEN_PREFIX + projectId, new Date().toISOString())
+      } catch {
+        // Storage blocked: every visit counts as the first.
+      }
+    }
+    window.addEventListener('pagehide', mark)
+    return () => {
+      window.removeEventListener('pagehide', mark)
+      mark()
+    }
+  }, [projectId])
+
+  return baseline
+}
+
+function dayLabel(iso: string) {
+  const date = parseISO(iso)
+  if (isToday(date)) return 'Today'
+  if (isYesterday(date)) return 'Yesterday'
+  if (differenceInCalendarDays(new Date(), date) < 7) return format(date, 'EEEE')
+  return format(date, 'MMM d, yyyy')
+}
+
+function whenLabel(iso: string) {
+  const date = parseISO(iso)
+  if (isToday(date)) return format(date, 'h:mm a')
+  return format(date, 'MMM d')
+}
+
+function SeverityPicker({ value, onChange }: { value: NoteSeverity; onChange: (severity: NoteSeverity) => void }) {
   return (
-    <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--color-border)] p-0.5 bg-black/[0.02] dark:bg-white/[0.03]">
+    <div className="nl-sev" role="radiogroup" aria-label="Note priority">
       {NOTE_SEVERITIES.map((severity) => (
         <button
           key={severity}
           type="button"
+          role="radio"
+          aria-checked={value === severity}
+          data-sev={severity}
+          className={cn(value === severity && 'is-on')}
           onClick={() => onChange(severity)}
-          className={cn(
-            'px-2.5 py-1 text-[11px] font-medium rounded-[calc(var(--radius-md)-2px)] transition-colors ring-1 ring-transparent',
-            value === severity
-              ? severityChipActive[severity]
-              : 'text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
-          )}
         >
           {NOTE_SEVERITY_LABELS[severity]}
         </button>
@@ -74,28 +113,74 @@ function SeverityPicker({
 }
 
 export function NotesPanel({
+  projectId,
   notes,
+  tasks = [],
+  names = new Map(),
   currentUserId,
   onAdd,
   onUpdate,
   onDelete,
   onTogglePin,
+  onOpenTask,
 }: NotesPanelProps) {
   const [draft, setDraft] = useState('')
   const [draftSeverity, setDraftSeverity] = useState<NoteSeverity>('info')
+  const [filter, setFilter] = useState<LogFilter>('all')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [editSeverity, setEditSeverity] = useState<NoteSeverity>('info')
+  const lastSeen = useLastSeen(projectId)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
 
-  const sorted = useMemo(() => {
-    return [...notes].sort((a, b) => {
-      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
-      if (pinDiff !== 0) return pinDiff
-      const sevDiff = SEVERITY_RANK[noteSeverity(a)] - SEVERITY_RANK[noteSeverity(b)]
-      if (sevDiff !== 0) return sevDiff
-      return b.createdAt.localeCompare(a.createdAt)
-    })
-  }, [notes])
+  const keepInMind = useMemo(
+    () =>
+      notes
+        .filter((note) => note.pinned || noteSeverity(note) !== 'info')
+        .sort((a, b) => {
+          const sev = SEVERITY_RANK[noteSeverity(a)] - SEVERITY_RANK[noteSeverity(b)]
+          if (sev !== 0) return sev
+          return b.createdAt.localeCompare(a.createdAt)
+        }),
+    [notes]
+  )
+  const keepIds = new Set(keepInMind.map((note) => note.id))
+
+  const items = useMemo<LogItem[]>(() => {
+    const list: LogItem[] = []
+    for (const note of notes) list.push({ kind: 'note', id: note.id, at: note.createdAt, note })
+    for (const task of tasks) {
+      if (task.legacy) continue
+      for (const comment of task.comments) {
+        list.push({ kind: 'task', id: comment.id, at: comment.createdAt, task, body: comment.body, userId: comment.userId })
+      }
+    }
+    return list.sort((a, b) => b.at.localeCompare(a.at))
+  }, [notes, tasks])
+
+  const isNew = (item: LogItem) => {
+    if (!lastSeen || item.at <= lastSeen) return false
+    const author = item.kind === 'note' ? item.note.authorId : item.userId
+    return !currentUserId || author !== currentUserId
+  }
+
+  const newCount = items.filter(isNew).length
+  const shown = items.filter((item) => {
+    if (filter === 'project') return item.kind === 'note' && !keepIds.has(item.id)
+    if (filter === 'tasks') return item.kind === 'task'
+    return !(item.kind === 'note' && keepIds.has(item.id))
+  })
+  const taskNoteCount = items.filter((item) => item.kind === 'task').length
+
+  const days: { label: string; items: LogItem[] }[] = []
+  for (const item of shown) {
+    const label = dayLabel(item.at)
+    const last = days[days.length - 1]
+    if (last && last.label === label) last.items.push(item)
+    else days.push({ label, items: [item] })
+  }
+
+  const latest = items[0]
 
   const handleAdd = () => {
     if (!draft.trim()) return
@@ -114,26 +199,43 @@ export function NotesPanel({
     if (!editingId || !editDraft.trim()) return
     onUpdate(editingId, { content: editDraft.trim(), severity: editSeverity })
     setEditingId(null)
-    setEditDraft('')
   }
 
-  const cancelEdit = () => {
-    setEditingId(null)
-    setEditDraft('')
-  }
+  const noteProps = (note: Note) => ({
+    note,
+    mine: Boolean(currentUserId) && note.authorId === currentUserId,
+    author: note.authorId ? names.get(note.authorId) : undefined,
+    editing: editingId === note.id,
+    editDraft,
+    editSeverity,
+    onEditDraft: setEditDraft,
+    onEditSeverity: setEditSeverity,
+    onStartEdit: () => startEdit(note),
+    onCancelEdit: () => setEditingId(null),
+    onSaveEdit: saveEdit,
+    onDelete: () => onDelete(note.id),
+    onTogglePin: () => onTogglePin(note.id),
+    onSeverity: (severity: NoteSeverity) => onUpdate(note.id, { severity }),
+  })
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Notes</CardTitle>
-        <p className="text-[12px] text-[var(--color-muted-foreground)] mt-1">
-          What happened and what to remember. Pinned, Warning and Urgent notes also show on the Projects list.
-        </p>
-      </CardHeader>
+    <Card className="nl">
+      <div className="nl-head">
+        <div className="min-w-0">
+          <h2 className="nl-title">Notes</h2>
+          <p className="nl-sub">
+            {latest
+              ? `Last update ${formatDistanceToNowStrict(parseISO(latest.at), { addSuffix: true })}`
+              : 'Your catch-up log for this project'}
+          </p>
+        </div>
+        {newCount > 0 && <span className="nl-new-badge">{newCount} new since your last visit</span>}
+      </div>
 
-      <div className="flex flex-col gap-2 mb-4">
+      <div className={cn('nl-composer', draft.trim() && 'is-active')}>
         <Textarea
-          placeholder="Add a note…"
+          ref={composerRef}
+          placeholder="What happened? Decisions, blockers, next steps…"
           value={draft}
           rows={2}
           onChange={(e) => setDraft(e.target.value)}
@@ -144,7 +246,8 @@ export function NotesPanel({
             }
           }}
           className="text-sm"
-          style={{ minHeight: 64 }}
+          style={{ minHeight: 60 }}
+          aria-label="Add a project note"
         />
         {draft.trim() && (
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -156,116 +259,195 @@ export function NotesPanel({
         )}
       </div>
 
-      <ul className="space-y-3 max-h-[460px] overflow-y-auto">
-        {sorted.length === 0 && (
-          <li className="text-sm text-[var(--color-muted-foreground)] py-2">No notes yet</li>
-        )}
-        {sorted.map((note) => {
-          const isEditing = editingId === note.id
-          const severity = noteSeverity(note)
-          const mine = Boolean(currentUserId) && note.authorId === currentUserId
-          return (
-            <li
-              key={note.id}
-              className={cn('text-sm border-l-2 pl-3 group', severityBorder[severity])}
+      {keepInMind.length > 0 && (
+        <section className="nl-keep" aria-label="Keep in mind">
+          <p className="nl-section">Keep in mind</p>
+          <ul className="space-y-2">
+            {keepInMind.map((note) => (
+              <li key={note.id}>
+                <NoteEntry {...noteProps(note)} isNew={isNew({ kind: 'note', id: note.id, at: note.createdAt, note })} pinnedCard />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {items.length > 0 && (
+        <div className="nl-filter" role="tablist" aria-label="Which notes">
+          {(
+            [
+              ['all', 'Everything'],
+              ['project', 'Project'],
+              ['tasks', `Tasks${taskNoteCount ? ` · ${taskNoteCount}` : ''}`],
+            ] as [LogFilter, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              className={cn(filter === id && 'is-on')}
+              onClick={() => setFilter(id)}
             >
-              <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium',
-                    severityBadge[severity]
-                  )}
-                >
-                  {NOTE_SEVERITY_LABELS[severity]}
-                </span>
-                {note.pinned && (
-                  <Pin className="h-3 w-3 text-[var(--color-accent)]" aria-label="Pinned" />
-                )}
-                <span className="text-xs text-[var(--color-muted-foreground)] flex-1">
-                  {format(parseISO(note.createdAt), 'MMM d, yyyy')}
-                </span>
-                <button
-                  type="button"
-                  title={note.pinned ? 'Unpin' : 'Pin'}
-                  onClick={() => onTogglePin(note.id)}
-                  className={cn(
-                    'p-1 rounded-sm transition-colors',
-                    note.pinned
-                      ? 'text-[var(--color-accent)]'
-                      : 'text-[var(--color-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--color-foreground)]'
-                  )}
-                >
-                  <Pin className="h-3 w-3" />
-                </button>
-                {!isEditing && (
-                  <button
-                    type="button"
-                    title="Edit"
-                    onClick={() => startEdit(note)}
-                    className="p-1 rounded-sm text-[var(--color-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--color-foreground)]"
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </button>
-                )}
-                {mine && (
-                  <button
-                    type="button"
-                    title="Delete note"
-                    onClick={() => {
-                      if (window.confirm('Delete this note?')) onDelete(note.id)
-                    }}
-                    className="p-1 rounded-sm text-[var(--color-muted)] hover:text-[var(--color-danger)]"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
-              {isEditing ? (
-                <div className="space-y-2">
-                  <Textarea
-                    value={editDraft}
-                    onChange={(e) => setEditDraft(e.target.value)}
-                    autoFocus
-                    className="text-sm min-h-[72px]"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <SeverityPicker value={editSeverity} onChange={setEditSeverity} />
-                    <div className="flex gap-1">
+      <div className="nl-timeline">
+        {items.length === 0 && (
+          <p className="nl-empty">
+            Nothing logged yet. Add what you learn on calls, decisions the client makes, and what to do next.
+            Notes on tasks show up here too.
+          </p>
+        )}
+        {items.length > 0 && shown.length === 0 && <p className="nl-empty">Nothing here yet.</p>}
+        {days.map((day) => (
+          <section key={day.label} className="nl-day">
+            <p className="nl-day-label">{day.label}</p>
+            <ul className="space-y-1.5">
+              {day.items.map((item) =>
+                item.kind === 'note' ? (
+                  <li key={item.id}>
+                    <NoteEntry {...noteProps(item.note)} isNew={isNew(item)} />
+                  </li>
+                ) : (
+                  <li key={item.id}>
+                    <div className={cn('nl-item is-task', isNew(item) && 'is-new')}>
                       <button
                         type="button"
-                        onClick={cancelEdit}
-                        className="p-1.5 rounded-sm text-[var(--color-muted-foreground)] hover:bg-[var(--surface-2)]"
+                        className="nl-task-chip"
+                        onClick={() => onOpenTask?.(item.task.id)}
+                        title="Open this task"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        {item.task.title}
                       </button>
-                      <button
-                        type="button"
-                        onClick={saveEdit}
-                        disabled={!editDraft.trim()}
-                        className="p-1.5 rounded-sm text-[var(--color-accent)] hover:bg-[var(--color-accent)]/10 disabled:opacity-40"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </button>
+                      <p className="nl-body">{item.body}</p>
+                      <p className="nl-meta">
+                        {names.get(item.userId) ?? 'Teammate'} · {whenLabel(item.at)}
+                      </p>
                     </div>
-                  </div>
-                </div>
-              ) : (
-                <p className="whitespace-pre-wrap">{note.content}</p>
+                  </li>
+                )
               )}
-
-              {!isEditing && (
-                <div className="mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <SeverityPicker
-                    value={severity}
-                    onChange={(next) => onUpdate(note.id, { severity: next })}
-                  />
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+            </ul>
+          </section>
+        ))}
+      </div>
     </Card>
+  )
+}
+
+function NoteEntry({
+  note,
+  mine,
+  author,
+  isNew,
+  pinnedCard = false,
+  editing,
+  editDraft,
+  editSeverity,
+  onEditDraft,
+  onEditSeverity,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onDelete,
+  onTogglePin,
+  onSeverity,
+}: {
+  note: Note
+  mine: boolean
+  author?: string
+  isNew: boolean
+  pinnedCard?: boolean
+  editing: boolean
+  editDraft: string
+  editSeverity: NoteSeverity
+  onEditDraft: (value: string) => void
+  onEditSeverity: (value: NoteSeverity) => void
+  onStartEdit: () => void
+  onCancelEdit: () => void
+  onSaveEdit: () => void
+  onDelete: () => void
+  onTogglePin: () => void
+  onSeverity: (severity: NoteSeverity) => void
+}) {
+  const severity = noteSeverity(note)
+
+  return (
+    <div
+      className={cn('nl-item group', pinnedCard && 'is-keep', isNew && 'is-new')}
+      data-sev={severity}
+    >
+      <div className="nl-item-top">
+        {severity !== 'info' && <span className="nl-tag" data-sev={severity}>{NOTE_SEVERITY_LABELS[severity]}</span>}
+        {note.isMeetingSummary && <span className="nl-tag is-call">Call notes</span>}
+        {note.pinned && <Pin className="h-3 w-3 text-[var(--ink-3)]" aria-label="Pinned" />}
+        <span className="nl-meta flex-1">
+          {author ? `${author} · ` : ''}
+          {pinnedCard ? format(parseISO(note.createdAt), 'MMM d') : whenLabel(note.createdAt)}
+        </span>
+        <span className="nl-actions">
+          <button type="button" title={note.pinned ? 'Unpin' : 'Pin to Keep in mind'} onClick={onTogglePin}>
+            <Pin className="h-3 w-3" />
+          </button>
+          {!editing && (
+            <button type="button" title="Edit" onClick={onStartEdit}>
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
+          {mine && (
+            <button
+              type="button"
+              title="Delete note"
+              className="is-danger"
+              onClick={() => {
+                if (window.confirm('Delete this note?')) onDelete()
+              }}
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
+        </span>
+      </div>
+
+      {editing ? (
+        <div className="mt-1.5 space-y-2">
+          <Textarea
+            value={editDraft}
+            onChange={(e) => onEditDraft(e.target.value)}
+            autoFocus
+            className="text-sm"
+            style={{ minHeight: 72 }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SeverityPicker value={editSeverity} onChange={onEditSeverity} />
+            <div className="flex gap-1">
+              <button type="button" onClick={onCancelEdit} className="nl-icon-btn" aria-label="Cancel edit">
+                <X className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onSaveEdit}
+                disabled={!editDraft.trim()}
+                className="nl-icon-btn"
+                aria-label="Save note"
+              >
+                <Check className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="nl-body">{note.content}</p>
+          <div className="nl-hover-sev">
+            <SeverityPicker value={severity} onChange={onSeverity} />
+          </div>
+        </>
+      )}
+    </div>
   )
 }
