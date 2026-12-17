@@ -19,7 +19,7 @@ const linkConfig: { key: keyof ProjectLinks; label: string; icon: typeof Externa
 
 interface QuickLinksProps {
   links: ProjectLinks
-  size?: 'sm' | 'lg'
+  size?: 'sm' | 'lg' | 'chips'
 }
 
 export function QuickLinks({ links, size = 'lg' }: QuickLinksProps) {
@@ -27,6 +27,19 @@ export function QuickLinks({ links, size = 'lg' }: QuickLinksProps) {
 
   if (available.length === 0) {
     return <p className="text-sm text-[var(--color-muted-foreground)]">No links configured</p>
+  }
+
+  if (size === 'chips') {
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {available.map(({ key, label, icon: Icon, color }) => (
+          <a key={key} href={links[key]} target="_blank" rel="noopener noreferrer" className="hero-link press">
+            <Icon className={cn('h-3.5 w-3.5', color)} />
+            {label}
+          </a>
+        ))}
+      </div>
+    )
   }
 
   return (

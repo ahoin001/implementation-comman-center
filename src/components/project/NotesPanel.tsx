@@ -126,8 +126,8 @@ export function NotesPanel({
     <Card>
       <CardHeader>
         <CardTitle>Notes</CardTitle>
-        <p className="text-[11px] text-[var(--color-muted-foreground)] mt-1">
-          Pin a note or mark Warning / Urgent to show it on the Projects list
+        <p className="text-[12px] text-[var(--color-muted-foreground)] mt-1">
+          What happened and what to remember. Pinned, Warning and Urgent notes also show on the Projects list.
         </p>
       </CardHeader>
 
@@ -135,17 +135,28 @@ export function NotesPanel({
         <Textarea
           placeholder="Add a note…"
           value={draft}
+          rows={2}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              handleAdd()
+            }
+          }}
+          className="text-sm"
+          style={{ minHeight: 64 }}
         />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SeverityPicker value={draftSeverity} onChange={setDraftSeverity} />
-          <Button onClick={handleAdd} disabled={!draft.trim()}>
-            Add
-          </Button>
-        </div>
+        {draft.trim() && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SeverityPicker value={draftSeverity} onChange={setDraftSeverity} />
+            <Button size="sm" onClick={handleAdd}>
+              Add note
+            </Button>
+          </div>
+        )}
       </div>
 
-      <ul className="space-y-3 max-h-[420px] overflow-y-auto">
+      <ul className="space-y-3 max-h-[460px] overflow-y-auto">
         {sorted.length === 0 && (
           <li className="text-sm text-[var(--color-muted-foreground)] py-2">No notes yet</li>
         )}

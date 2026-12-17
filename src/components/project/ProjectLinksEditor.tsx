@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/Button'
 interface ProjectLinksEditorProps {
   links: ProjectLinks
   onSave: (links: Partial<ProjectLinks>) => void
+  /** Small ghost trigger and a two-column form, for the project hero. */
+  compact?: boolean
 }
 
-export function ProjectLinksEditor({ links, onSave }: ProjectLinksEditorProps) {
+export function ProjectLinksEditor({ links, onSave, compact = false }: ProjectLinksEditorProps) {
   const [draft, setDraft] = useState<ProjectLinks>({ ...links })
   const [editing, setEditing] = useState(false)
 
@@ -23,14 +25,14 @@ export function ProjectLinksEditor({ links, onSave }: ProjectLinksEditorProps) {
 
   if (!editing) {
     return (
-      <Button variant="secondary" size="sm" className="mt-4" onClick={() => { setDraft({ ...links }); setEditing(true) }}>
+      <Button variant={compact ? 'ghost' : 'secondary'} size="sm" className={compact ? undefined : 'mt-4'} onClick={() => { setDraft({ ...links }); setEditing(true) }}>
         Edit Links
       </Button>
     )
   }
 
   return (
-    <div className="space-y-3 mt-4 pt-4 border-t border-[var(--color-border)]">
+    <div className={compact ? 'grid w-full gap-3 pt-2 sm:grid-cols-2' : 'space-y-3 mt-4 pt-4 border-t border-[var(--color-border)]'}>
       {EDITABLE_LINK_KEYS.map((key) => (
         <div key={key}>
           <label className="text-xs font-medium text-[var(--color-muted-foreground)] mb-1 block">
@@ -44,7 +46,7 @@ export function ProjectLinksEditor({ links, onSave }: ProjectLinksEditorProps) {
           />
         </div>
       ))}
-      <div className="flex gap-2 pt-2">
+      <div className={compact ? 'flex gap-2 sm:col-span-2' : 'flex gap-2 pt-2'}>
         <Button size="sm" onClick={handleSave}>Save Links</Button>
         <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
       </div>
