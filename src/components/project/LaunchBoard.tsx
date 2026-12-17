@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useReducedMotion } from 'framer-motion'
 import { Check, ChevronDown, MessageSquare, Search } from 'lucide-react'
 import { runSharedElementTransition } from '@/lib/viewTransition'
+import { getActorEmail } from '@/lib/session'
 import type { LaunchTask, Profile, Project } from '@/types'
 import type { LaunchParty, LaunchTaskStatus } from '@/lib/launchTemplate'
 import {
@@ -9,6 +10,7 @@ import {
   LAUNCH_PARTY_LABELS,
   LAUNCH_PHASES,
   LAUNCH_STATUS_LABELS,
+  isAlexTask,
   isLaunchDone,
   isLaunchTracked,
   taskMatchesOwner,
@@ -29,21 +31,32 @@ import { taskMarkClass, taskStatusTriggerClass, taskTitleClass } from '@/compone
 type TaskScope = 'all' | 'open' | 'mine'
 type TaskOwner = 'any' | 'client' | 'webscribble'
 type TaskRole = 'any' | 'implementation' | 'csm'
-type BoardLayout = 'checklist' | 'plan'
+type BoardLayout = 'checklist' | 'plan' | 'alex'
 
-const LAYOUT_KEY = 'icc-task-layout'
+/** v2 so the Alex default applies once even if an older choice was saved. */
+const LAYOUT_KEY = 'icc-task-layout-v2'
+
+/** Signed-in account that opens on the Alex view by default. */
+const ALEX_EMAIL = 'ahoin001@gmail.com'
 
 const LAYOUTS: { id: BoardLayout; label: string }[] = [
   { id: 'checklist', label: 'Checklist' },
   { id: 'plan', label: 'Plan' },
+  { id: 'alex', label: 'Alex' },
 ]
+
+function defaultLayout(): BoardLayout {
+  return getActorEmail() === ALEX_EMAIL ? 'alex' : 'checklist'
+}
 
 function readLayout(): BoardLayout {
   try {
-    return localStorage.getItem(LAYOUT_KEY) === 'plan' ? 'plan' : 'checklist'
+    const saved = localStorage.getItem(LAYOUT_KEY)
+    if (saved === 'checklist' || saved === 'plan' || saved === 'alex') return saved
   } catch {
-    return 'checklist'
+    // Storage blocked: fall through to the default.
   }
+  return defaultLayout()
 }
 
 const SCOPES: { id: TaskScope; label: string }[] = [
@@ -125,18 +138,19 @@ export function LaunchBoard({
 
   const matches = (task: LaunchTask) => {
     if (task.legacy) return false
+    if (layout === 'alex' && !isAlexTask(task)) return false
     if (phaseKey && task.phaseKey !== phaseKey) return false
     if (query && !task.title.toLowerCase().includes(query.trim().toLowerCase())) return false
     if (scope === 'open' && task.status !== 'not_started' && task.status !== 'in_progress') return false
     if (scope === 'mine' && task.assigneeId !== currentUserId) return false
     if (owner !== 'any' && !taskMatchesOwner(task, owner)) return false
-    if (role !== 'any' && taskTeamRole(task) !== role) return false
+    if (layout !== 'alex' && role !== 'any' && taskTeamRole(task) !== role) return false
     return true
   }
 
   const visible = tasks.filter(matches)
   const earlier = tasks.filter((task) => task.legacy)
-  const filtering = scope !== 'all' || owner !== 'any' || role !== 'any' || phaseKey !== null || query.trim().length > 0
+  const filtering = scope !== 'all' || owner !== 'any' || (layout !== 'alex' && role !== 'any') || phaseKey !== null || query.trim().length > 0
 
   const phaseTitle = (key: string) => LAUNCH_PHASES.find((phase) => phase.key === key)?.title
 
@@ -150,7 +164,7 @@ export function LaunchBoard({
   })
 
   const isGroupOpen = (key: string, index: number) => {
-    if (openGroupKeys === null) return index === 0
+    if (openGroupKeys === null) return layout === 'alex' || index === 0
     return openGroupKeys.includes(key)
   }
 
@@ -158,9 +172,11 @@ export function LaunchBoard({
     setOpenGroupKeys((current) => {
       const base =
         current === null
-          ? shownGroups[0]
-            ? [shownGroups[0].group.key]
-            : []
+          ? layout === 'alex'
+            ? shownGroups.map(({ group }) => group.key)
+            : shownGroups[0]
+              ? [shownGroups[0].group.key]
+              : []
           : current
       return base.includes(key) ? base.filter((id) => id !== key) : [...base, key]
     })
@@ -179,6 +195,7 @@ export function LaunchBoard({
                   () => setBoardVt(true),
                   () => {
                     setLayout(next)
+                    setOpenGroupKeys(null)
                     try {
                       localStorage.setItem(LAYOUT_KEY, next)
                     } catch {
@@ -213,9 +230,11 @@ export function LaunchBoard({
           <FilterCluster label="Lead">
             <SegmentedControl value={owner} onChange={setOwner} options={OWNERS} label="Who owns the task" />
           </FilterCluster>
-          <FilterCluster label="Team">
-            <SegmentedControl value={role} onChange={setRole} options={ROLES} label="Web Scribble role" />
-          </FilterCluster>
+          {layout !== 'alex' && (
+            <FilterCluster label="Team">
+              <SegmentedControl value={role} onChange={setRole} options={ROLES} label="Web Scribble role" />
+            </FilterCluster>
+          )}
         </div>
 
       <div className="flex gap-1.5 overflow-x-auto px-1">
@@ -243,7 +262,7 @@ export function LaunchBoard({
           onUpdateComment={onUpdateComment}
           onDeleteComment={onDeleteComment}
         />
-      ) : layout === 'checklist' ? (
+      ) : layout === 'checklist' || layout === 'alex' ? (
         <div key={listKey} className="space-y-2.5 sy-stagger">
           {shownGroups.map(({ group, rows, done, total }, index) => (
             <div key={group.key}>
@@ -300,7 +319,7 @@ export function LaunchBoard({
       )}
       </div>
 
-      {earlier.length > 0 && !filtering && (
+      {earlier.length > 0 && !filtering && layout !== 'alex' && (
         <details className="mt-4 rounded-2xl bg-[var(--color-field)] px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-[var(--color-ink-soft)]">
             Earlier tasks ({earlier.length})
