@@ -19,6 +19,7 @@ import {
   type KickoffStep,
 } from '@/lib/kickoffScript'
 import { cn } from '@/lib/utils'
+import { useStore } from '@/store/useStore'
 
 const ease = [0.2, 0.8, 0.2, 1] as const
 
@@ -59,6 +60,7 @@ export function KickoffCall({
   onKickoff: (updater: (current: KickoffRecord) => KickoffRecord) => void
 }) {
   const reduce = useReducedMotion()
+  const saveCallNotes = useStore((s) => s.saveCallNotes)
   const record = normalizeKickoff(project.kickoff)
   const places = visibleSteps(record)
   const index = Math.max(0, places.findIndex((place) => place.step.id === stepId))
@@ -390,8 +392,8 @@ export function KickoffCall({
       </div>
 
       <CallNotes
-        value={record.notes}
-        onCommit={(notes) => onKickoff((current) => ({ ...current, notes }))}
+        value={project.notes.find((note) => note.isMeetingSummary)?.content ?? ''}
+        onCommit={(notes) => saveCallNotes(project.id, notes)}
       />
 
       <footer className="kickoff-foot">

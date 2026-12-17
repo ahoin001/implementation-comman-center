@@ -5,8 +5,6 @@ export interface KickoffRecord {
   hiddenSteps: string[]
   hiddenPrompts: string[]
   answers: Record<string, string>
-  /** Freeform notes taken during the call, across every step. */
-  notes: string
 }
 
 export type KickoffSync = 'launchDate' | 'contactName' | 'contactEmail' | 'sso'
@@ -641,7 +639,7 @@ export const KICKOFF: KickoffChapter[] = [
 ]
 
 export function emptyKickoff(): KickoffRecord {
-  return { hiddenChapters: [], hiddenSteps: [], hiddenPrompts: [], answers: {}, notes: '' }
+  return { hiddenChapters: [], hiddenSteps: [], hiddenPrompts: [], answers: {} }
 }
 
 function asIdList(value: unknown): string[] {
@@ -662,7 +660,6 @@ export function normalizeKickoff(raw: unknown): KickoffRecord {
     hiddenSteps: asIdList(value.hiddenSteps),
     hiddenPrompts: asIdList(value.hiddenPrompts),
     answers,
-    notes: typeof value.notes === 'string' ? value.notes : '',
   }
 }
 

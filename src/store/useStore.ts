@@ -82,6 +82,8 @@ interface StoreState {
     updates: Partial<{ content: string; severity: NoteSeverity }>
   ) => void
   deleteNote: (projectId: string, noteId: string) => void
+  /** Kickoff call notes live as the project's one meeting-summary note. Creates, updates, or clears it. */
+  saveCallNotes: (projectId: string, content: string) => void
   toggleNotePin: (projectId: string, noteId: string) => void
   setNoteSeverity: (projectId: string, noteId: string, severity: NoteSeverity) => void
   addActivity: (activity: Omit<Activity, 'id' | 'createdAt'>) => void
@@ -133,6 +135,9 @@ interface StoreState {
   importData: (json: string) => boolean
   resetToSeed: () => void
 }
+
+/** Projects whose call-notes note is still being inserted, with the latest text typed meanwhile. */
+const callNotesInFlight = new Map<string, string>()
 
 function logSyncError(err: unknown) {
   console.error(err)
@@ -416,6 +421,71 @@ export const useStore = create<StoreState>()((set, get) => ({
       ),
     }))
     void api.deleteNote(noteId).catch(logSyncError)
+  },
+
+  saveCallNotes: (projectId, content) => {
+    const project = get().getProject(projectId)
+    if (!project) return
+    const existing = project.notes.find((note) => note.isMeetingSummary)
+
+    if (callNotesInFlight.has(projectId)) {
+      // Insert still running: show the text now, write it once the real id is back.
+      callNotesInFlight.set(projectId, content)
+      if (existing) {
+        set((state) => ({
+          projects: state.projects.map((p) =>
+            p.id === projectId
+              ? { ...p, notes: p.notes.map((n) => (n.id === existing.id ? { ...n, content } : n)) }
+              : p
+          ),
+        }))
+      }
+      return
+    }
+
+    if (existing) {
+      if (content.trim()) {
+        if (existing.content !== content) get().updateNote(projectId, existing.id, { content })
+      } else {
+        get().deleteNote(projectId, existing.id)
+      }
+      return
+    }
+
+    if (!content.trim()) return
+    const tempId = generateId()
+    const note = {
+      id: tempId,
+      content,
+      createdAt: new Date().toISOString(),
+      authorId: get().currentUserId ?? undefined,
+      severity: 'info' as NoteSeverity,
+      isMeetingSummary: true,
+    }
+    set((state) => ({
+      projects: state.projects.map((p) =>
+        p.id === projectId ? { ...p, notes: [note, ...p.notes], updatedAt: new Date().toISOString() } : p
+      ),
+    }))
+    callNotesInFlight.set(projectId, content)
+    void api
+      .insertNote(projectId, content, { isMeetingSummary: true })
+      .then((saved) => {
+        const latest = callNotesInFlight.get(projectId) ?? content
+        callNotesInFlight.delete(projectId)
+        set((state) => ({
+          projects: state.projects.map((p) =>
+            p.id === projectId
+              ? { ...p, notes: p.notes.map((n) => (n.id === tempId ? { ...saved, content: n.content } : n)) }
+              : p
+          ),
+        }))
+        if (latest !== saved.content) get().saveCallNotes(projectId, latest)
+      })
+      .catch((err) => {
+        callNotesInFlight.delete(projectId)
+        logSyncError(err)
+      })
   },
 
   toggleNotePin: (projectId, noteId) => {
