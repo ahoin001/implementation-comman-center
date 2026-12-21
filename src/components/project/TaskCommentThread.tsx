@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/utils'
-import { Collapse, ListItem } from '@/components/ui/Motion'
+import { ListItem } from '@/components/ui/Motion'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 
 const spring = { type: 'spring' as const, bounce: 0, duration: 0.35 }
@@ -84,11 +84,8 @@ export function TaskCommentThread({
   const thread = (
     <div className="plan-comment-thread">
       {!collapsible && (
-        <p className="text-[11px] font-semibold tracking-[-0.01em] text-[var(--ink-2)]">{label}</p>
+        <p className="field-label">{label}</p>
       )}
-      <Collapse show={comments.length === 0 && !collapsible} className="-mb-2.5">
-        <p className="pb-2.5 text-xs text-[var(--ink-3)]">No comments yet. Leave a note for the next person.</p>
-      </Collapse>
       <ul className={cn(comments.length > 0 && '-mb-2')}>
         <AnimatePresence initial={false}>
           {comments.map((comment) => {
@@ -143,7 +140,7 @@ export function TaskCommentThread({
               submit()
             }
           }}
-          placeholder="Write a note…"
+          placeholder={comments.length === 0 ? 'Leave a note for the next person…' : 'Write a note…'}
           aria-label="Write a comment"
         />
         <Button type="submit" size="sm" disabled={!draft.trim()}>
