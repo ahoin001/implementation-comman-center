@@ -8,6 +8,7 @@ import { INTAKE_CARDS, INTAKE_GROUPS, clientIntakePhase, type IntakeSlotState } 
 import { supabase, ICC_SCHEMA } from '@/lib/supabase'
 import { hasResumeData as resumeDataOn, resolveSecureUploadUrl, cleanSecureUploadUrl, defaultSecureUploadUrl } from '@/lib/pathConfig'
 import { useStore } from '@/store/useStore'
+import { Collapse } from '@/components/ui/Motion'
 import {
   clearIntakeReview,
   clientLinkUrl,
@@ -252,7 +253,9 @@ export function ClientDeliverablesPanel({
           <Link2 className="h-4 w-4" />
           Copy client link
         </Button>
-        {notice && <p className="text-xs font-medium text-[var(--color-ink)]">{notice}</p>}
+        <Collapse show={Boolean(notice)} className="!mb-0">
+          <p className="pb-3 text-xs font-medium text-[var(--color-ink)]">{notice}</p>
+        </Collapse>
         <button
           type="button"
           className="text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] disabled:opacity-50"
@@ -269,7 +272,9 @@ export function ClientDeliverablesPanel({
         savedUrl={project?.pathConfig.secureUploadUrl}
       />
 
-      {error && <p className="text-sm text-[var(--color-danger)]">{error}</p>}
+      <Collapse show={Boolean(error)} className="!mb-0">
+        <p className="pb-4 text-sm text-[var(--color-danger)]">{error}</p>
+      </Collapse>
 
       {receivedCards.length === 0 ? (
         <p className="text-sm text-[var(--color-ink-soft)]">Nothing has come in yet.</p>

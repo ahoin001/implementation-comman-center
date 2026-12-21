@@ -4,6 +4,8 @@ Companion to [DESIGN.md](DESIGN.md). Tokens the Stitch frontmatter cannot hold.
 
 **ICC:** Do not ship Flow or bubble physics. Screen remounts use `.rise`. List stagger caps at 240ms. Reduced motion freezes loops and keeps press, hover color, and focus.
 
+**ICC lists and live data:** anything that joins, leaves or changes size in a screen uses the helpers in `src/components/ui/Motion.tsx` instead of popping: `Collapse` (a block that shows and hides by opening its height), `ListItem` inside `AnimatePresence` (rows that collapse in and out; put the spacing on `gapClassName`, not on the list, so the gap closes with the height), `riseVariants` with `layout="position"` and `mode="popLayout"` for cards and tiles, `NumberFlip` for counts, `PopSwap` for status marks. First mounts after a view transition stay still (`useArrivedByTransition`).
+
 **Thesis:** Motion explains state and gives the glass a pulse. One springy ease for interaction. A blur-rise for arrivals. A handful of authored loops on signature objects. Loops are decoration; they die under `prefers-reduced-motion`. Never make the operator wait through choreography.
 
 ## 1. The one ease

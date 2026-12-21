@@ -32,6 +32,7 @@ import { EmptyState, LoadingState } from '@/components/ui/EmptyState'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { ProgressRing } from '@/components/project/ProgressRing'
 import { cn } from '@/lib/utils'
+import { NumberFlip } from '@/components/ui/Motion'
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -205,12 +206,12 @@ export function ProjectDetailPage() {
                 <ProgressRing progress={progress} size={64} strokeWidth={5} launched={progress === 100} />
                 <div className="min-w-0">
                   <p className="pd-progress-num">
-                    {completeCount}
+                    <NumberFlip value={completeCount} />
                     <span> / {tracked.length}</span>
                   </p>
                   <p className="pd-progress-label">tasks done</p>
                   <p className="pd-progress-sub">
-                    {inProgress} in progress · {notStarted} not started
+                    <NumberFlip value={inProgress} /> in progress · <NumberFlip value={notStarted} /> not started
                   </p>
                 </div>
               </div>

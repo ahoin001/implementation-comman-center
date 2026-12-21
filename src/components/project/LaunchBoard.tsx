@@ -1,7 +1,7 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useReducedMotion } from 'framer-motion'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { format, isBefore, parseISO, startOfDay } from 'date-fns'
-import { Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 import { getActorEmail } from '@/lib/session'
 import type { LaunchTask, Profile, Project } from '@/types'
@@ -24,6 +24,17 @@ import {
   type GroupState,
 } from '@/lib/taskRollup'
 import { cn } from '@/lib/utils'
+import { ease, motion as motionTokens } from '@/lib/motion'
+import {
+  Collapse,
+  NumberFlip,
+  PopSwap,
+  collapseVariants,
+  presenceProps,
+  riseVariants,
+  sizeTransition,
+  useArrivedByTransition,
+} from '@/components/ui/Motion'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Panel } from '@/components/ui/Panel'
 import { SectionLabel } from '@/components/ui/SectionLabel'
@@ -142,9 +153,10 @@ export function LaunchBoard({
   const [openId, setOpenId] = useState<string | null>(null)
   const [noteFocusId, setNoteFocusId] = useState<string | null>(null)
   const [openGroupKeys, setOpenGroupKeys] = useState<string[] | null>(null)
-  const listKey = `${project.id}:${phaseKey ?? 'all'}:${scope}:${owner}:${role}:${layout}`
 
   const reduceMotion = useReducedMotion()
+  const arrived = useArrivedByTransition()
+  const chipPillId = useId()
   const [boardVt, setBoardVt] = useState(false)
   const names = useMemo(() => new Map(profiles.map((profile) => [profile.id, profile.displayName])), [profiles])
   const toggleOpen = useCallback((id: string) => {
@@ -313,10 +325,16 @@ export function LaunchBoard({
         <div className="tk-filters">
           <SegmentedControl value={scope} onChange={setScope} options={SCOPES} label="Which tasks" />
           <div className="tk-phase-chips">
-            <PhaseChip label="Every phase" selected={phaseKey === null} onClick={() => setPhaseKey(null)} />
+            <PhaseChip
+              pillId={chipPillId}
+              label="Every phase"
+              selected={phaseKey === null}
+              onClick={() => setPhaseKey(null)}
+            />
             {LAUNCH_PHASES.map((phase) => (
               <PhaseChip
                 key={phase.key}
+                pillId={chipPillId}
                 label={phase.title}
                 selected={phaseKey === phase.key}
                 onClick={() => setPhaseKey(phaseKey === phase.key ? null : phase.key)}
@@ -347,8 +365,8 @@ export function LaunchBoard({
           </div>
         </div>
 
-        {moreFilters && (
-          <div className="tk-more-filters">
+        <Collapse show={moreFilters} className="-mt-3.5">
+          <div className="tk-more-filters pt-3.5">
             <FilterCluster label="Lead">
               <SegmentedControl value={owner} onChange={setOwner} options={OWNERS} label="Who owns the task" />
             </FilterCluster>
@@ -358,8 +376,14 @@ export function LaunchBoard({
               </FilterCluster>
             )}
           </div>
-        )}
+        </Collapse>
       </Panel>
+
+      <TaskJumpBar
+        groups={layout === 'plan' ? [] : shownGroups}
+        onJump={jumpToGroup}
+        reduce={Boolean(reduceMotion)}
+      />
 
       <div className={boardVt ? 'vt-launch-board' : undefined}>
       {layout === 'plan' && shownGroups.length > 0 ? (
@@ -374,9 +398,18 @@ export function LaunchBoard({
           onDeleteComment={onDeleteComment}
         />
       ) : layout === 'checklist' || layout === 'alex' ? (
-        <div key={listKey} className="space-y-2.5 sy-stagger">
-          {shownGroups.map(({ group, rows, rollup }) => (
-            <div key={group.key} id={`task-group-${group.key}`} className="tk-anchor">
+        <div key={`${project.id}:${layout}`} className="tk-groups">
+          <AnimatePresence initial={!arrived} mode="popLayout">
+          {shownGroups.map(({ group, rows, rollup }, index) => (
+            <motion.div
+              key={group.key}
+              id={`task-group-${group.key}`}
+              className="tk-anchor"
+              layout={reduceMotion ? false : 'position'}
+              variants={riseVariants}
+              {...presenceProps(reduceMotion, index)}
+              transition={reduceMotion ? { duration: 0 } : { layout: sizeTransition }}
+            >
             <GroupPanel
               title={group.title}
               phase={phaseKey === null ? phaseTitle(group.phaseKey) : undefined}
@@ -384,6 +417,7 @@ export function LaunchBoard({
               open={isGroupOpen(group.key, rollup.state)}
               onToggle={() => toggleGroup(group.key)}
             >
+              <AnimatePresence initial={false}>
               {checklistItems(rows).map((item) =>
                 item.type === 'imports' ? (
                   <ImportDataRow
@@ -420,17 +454,19 @@ export function LaunchBoard({
                   />
                 )
               )}
+              </AnimatePresence>
             </GroupPanel>
-            </div>
+            </motion.div>
           ))}
+          </AnimatePresence>
         </div>
       ) : null}
 
-      {visible.length === 0 && (
+      <Collapse show={visible.length === 0} enterOnMount>
         <p className="px-2 py-8 text-center text-sm text-[var(--color-muted-foreground)]">
           {filtering ? 'Nothing matches. Clear a filter to see the rest of the board.' : 'No launch tasks yet.'}
         </p>
-      )}
+      </Collapse>
       </div>
 
       {earlier.length > 0 && !filtering && layout !== 'alex' && (
@@ -449,6 +485,150 @@ export function LaunchBoard({
         </details>
       )}
     </section>
+  )
+}
+
+function scroller(): HTMLElement | null {
+  const main = document.querySelector('main.main')
+  return main instanceof HTMLElement ? main : null
+}
+
+/** Groups in view need at least this many before the jump bar earns its space. */
+const JUMP_BAR_MIN_GROUPS = 3
+
+/**
+ * Sticky navigator for long boards. Appears once the board header scrolls away: one chip per
+ * group (badge + count) that jumps to it, the group you are reading highlighted, and a way
+ * back to the top of the page.
+ */
+function TaskJumpBar({
+  groups,
+  onJump,
+  reduce,
+}: {
+  groups: { group: { key: string; title: string }; rollup: GroupRollup }[]
+  onJump: (key: string) => void
+  reduce: boolean
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const [show, setShow] = useState(false)
+  const [active, setActive] = useState<string | null>(null)
+  const pillId = useId()
+  const keys = groups.map(({ group }) => group.key).join('|')
+
+  // Show once the header (everything above this sentinel) has left the top of the scroller,
+  // and spy which group sits under the bar.
+  useEffect(() => {
+    const main = scroller()
+    const sentinel = sentinelRef.current
+    if (!main || !sentinel) return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const top = main.getBoundingClientRect().top
+      const board = sentinel.closest('.tk-board')
+      const boardBottom = board?.getBoundingClientRect().bottom ?? Infinity
+      setShow(sentinel.getBoundingClientRect().top < top + 8 && boardBottom > top + 160)
+      const line = top + 120
+      let current: string | null = null
+      for (const key of keys ? keys.split('|') : []) {
+        const el = document.getElementById(`task-group-${key}`)
+        if (el && el.getBoundingClientRect().top <= line) current = key
+      }
+      setActive(current)
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    measure()
+    main.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      main.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [keys])
+
+  // Keep the highlighted chip visible inside the bar's own horizontal scroll.
+  useEffect(() => {
+    const row = chipsRef.current
+    if (!row || !active) return
+    const chip = row.querySelector<HTMLElement>(`[data-key="${active}"]`)
+    if (!chip) return
+    const left = chip.offsetLeft - row.offsetLeft
+    if (left < row.scrollLeft || left + chip.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollTo({ left: Math.max(0, left - 24), behavior: reduce ? 'auto' : 'smooth' })
+    }
+  }, [active, reduce, show])
+
+  const toTop = () => scroller()?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+  const enough = groups.length >= JUMP_BAR_MIN_GROUPS
+
+  return (
+    <>
+      <div ref={sentinelRef} aria-hidden className="tk-jump-sentinel" />
+      <div className="tk-jump-dock">
+        <AnimatePresence>
+          {show && (
+            <motion.nav
+              key="jump"
+              className="tk-jump"
+              aria-label="Jump to a task group"
+              initial={reduce ? false : { opacity: 0, y: -14, filter: 'blur(6px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
+              exit={reduce ? undefined : { opacity: 0, y: -10, filter: 'blur(4px)' }}
+              transition={reduce ? { duration: 0 } : { duration: 0.32, ease }}
+            >
+              {enough ? (
+                <div ref={chipsRef} className="tk-jump-chips">
+                  {groups.map(({ group, rollup }) => {
+                    const on = active === group.key
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        data-key={group.key}
+                        data-state={rollup.state}
+                        className={cn('tk-jump-chip', on && 'is-on')}
+                        aria-current={on ? 'true' : undefined}
+                        onClick={() => onJump(group.key)}
+                        title={`${group.title}: ${GROUP_STATE_LABELS[rollup.state]}`}
+                      >
+                        {on && (
+                          <motion.span
+                            layoutId={pillId}
+                            className="tk-jump-pill"
+                            aria-hidden
+                            transition={reduce ? { duration: 0 } : motionTokens.lift}
+                          />
+                        )}
+                        <span className="tk-jump-chip-in">
+                          <GroupBadge rollup={rollup} size={14} />
+                          <span className="tk-jump-title">{group.title}</span>
+                          {rollup.state !== 'done' && rollup.state !== 'optional' && (
+                            <span className="tk-jump-count">
+                              {rollup.done}/{rollup.total}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <span className="tk-jump-label">Tasks</span>
+              )}
+              <button type="button" className="tk-jump-top" onClick={toTop} title="Back to top of the page">
+                <ArrowUp className="h-3.5 w-3.5" />
+                Top
+              </button>
+            </motion.nav>
+          )}
+        </AnimatePresence>
+      </div>
+    </>
   )
 }
 
@@ -482,16 +662,28 @@ function TaskTally({
       </div>
       <p className="tk-tally-text">
         <strong>
-          {rollup.done} of {rollup.total}
+          <NumberFlip value={rollup.done} /> of {rollup.total}
         </strong>{' '}
         tasks done
         <span className="tk-sep" />
-        <span className="tk-legend is-complete">{rollup.complete} complete</span>
-        {rollup.na > 0 && <span className="tk-legend is-na">{rollup.na} N/A</span>}
-        <span className="tk-legend is-progress">{rollup.inProgress} in progress</span>
-        <span className="tk-legend is-todo">{rollup.notStarted} not started</span>
+        <span className="tk-legend is-complete">
+          <span><NumberFlip value={rollup.complete} /> complete</span>
+        </span>
+        {rollup.na > 0 && (
+          <span className="tk-legend is-na">
+            <span><NumberFlip value={rollup.na} /> N/A</span>
+          </span>
+        )}
+        <span className="tk-legend is-progress">
+          <span><NumberFlip value={rollup.inProgress} /> in progress</span>
+        </span>
+        <span className="tk-legend is-todo">
+          <span><NumberFlip value={rollup.notStarted} /> not started</span>
+        </span>
         <span className="tk-sep" />
-        {groupsDone} of {groupsTracked} groups done
+        <span>
+          <NumberFlip value={groupsDone} /> of {groupsTracked} groups done
+        </span>
       </p>
     </div>
   )
@@ -505,11 +697,20 @@ function GroupMap({
   groups: { group: { key: string; title: string }; rollup: GroupRollup }[]
   onJump: (key: string) => void
 }) {
+  const reduce = useReducedMotion()
   return (
     <div className="tg-map" role="list" aria-label="Task groups">
-      {groups.map(({ group, rollup }) => (
-        <button
+      <AnimatePresence initial={false} mode="popLayout">
+      {groups.map(({ group, rollup }, index) => (
+        <motion.div
           key={group.key}
+          className="tg-tile-slot"
+          layout={reduce ? false : 'position'}
+          variants={riseVariants}
+          {...presenceProps(reduce, index)}
+          transition={reduce ? { duration: 0 } : { layout: sizeTransition }}
+        >
+        <button
           type="button"
           role="listitem"
           className="tg-tile"
@@ -534,7 +735,9 @@ function GroupMap({
                 : `${rollup.done} of ${rollup.total}`}
           </span>
         </button>
+        </motion.div>
       ))}
+      </AnimatePresence>
     </div>
   )
 }
@@ -551,13 +754,21 @@ function SegBar({ statuses, className }: { statuses: LaunchTaskStatus[]; classNa
 
 /** Mint check when the group is finished, a progress ring otherwise. */
 function GroupBadge({ rollup, size = 22 }: { rollup: GroupRollup; size?: number }) {
-  if (rollup.state === 'done') {
-    return (
-      <span className="tg-badge is-done" style={{ width: size, height: size }}>
-        <Check style={{ width: size * 0.6, height: size * 0.6 }} strokeWidth={3} />
-      </span>
-    )
-  }
+  const done = rollup.state === 'done'
+  return (
+    <PopSwap id={done ? 'done' : 'ring'} className="flex-none">
+      {done ? (
+        <span className="tg-badge is-done" style={{ width: size, height: size }}>
+          <Check style={{ width: size * 0.6, height: size * 0.6 }} strokeWidth={3} />
+        </span>
+      ) : (
+        <GroupRing rollup={rollup} size={size} />
+      )}
+    </PopSwap>
+  )
+}
+
+function GroupRing({ rollup, size }: { rollup: GroupRollup; size: number }) {
   const stroke = 2.5
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
@@ -567,28 +778,24 @@ function GroupBadge({ rollup, size = 22 }: { rollup: GroupRollup; size?: number 
     <span className="tg-badge" data-state={rollup.state} style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="tg-ring-track" />
-        {activeShare > 0 && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            strokeWidth={stroke}
-            className="tg-ring-progress"
-            strokeDasharray={`${c * (doneShare + activeShare)} ${c}`}
-          />
-        )}
-        {doneShare > 0 && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            strokeWidth={stroke}
-            className="tg-ring-done"
-            strokeDasharray={`${c * doneShare} ${c}`}
-          />
-        )}
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          strokeWidth={stroke}
+          className="tg-ring-progress"
+          style={{ strokeDasharray: `${c * (doneShare + activeShare)} ${c}` }}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          strokeWidth={stroke}
+          className="tg-ring-done"
+          style={{ strokeDasharray: `${c * doneShare} ${c}` }}
+        />
       </svg>
     </span>
   )
@@ -704,7 +911,14 @@ function Expand({
       className={cn('overflow-hidden', !open && 'pointer-events-none', !instant && !reduce && 'expand-panel')}
       style={{ height: height === 'auto' ? 'auto' : height }}
     >
-      <div ref={innerRef}>{children}</div>
+      <motion.div
+        ref={innerRef}
+        initial={reduce || skipEnter.current ? false : { opacity: 0, y: -6 }}
+        animate={open ? { opacity: 1, y: 0 } : { opacity: 0, y: -6 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.24, ease }}
+      >
+        {children}
+      </motion.div>
     </div>
   )
 }
@@ -738,13 +952,17 @@ function GroupPanel({
         </span>
         <SegBar statuses={rollup.statuses} className="tg-head-seg" />
         <span className="tg-count" data-state={rollup.state}>
-          {rollup.state === 'done'
-            ? rollup.na > 0 && rollup.na === rollup.total
-              ? 'All N/A'
-              : 'All done'
-            : rollup.state === 'optional'
-              ? 'As needed'
-              : `${rollup.done}/${rollup.total}`}
+          <NumberFlip
+            value={
+              rollup.state === 'done'
+                ? rollup.na > 0 && rollup.na === rollup.total
+                  ? 'All N/A'
+                  : 'All done'
+                : rollup.state === 'optional'
+                  ? 'As needed'
+                  : `${rollup.done}/${rollup.total}`
+            }
+          />
         </span>
         <ChevronDown className={cn('tg-chevron', open && 'is-open')} />
       </button>
@@ -757,17 +975,28 @@ function GroupPanel({
 }
 
 function PhaseChip({
+  pillId,
   label,
   selected,
   onClick,
 }: {
+  pillId: string
   label: string
   selected: boolean
   onClick: () => void
 }) {
+  const reduce = useReducedMotion()
   return (
     <button type="button" onClick={onClick} className={cn('tk-phase-chip', selected && 'is-on')} aria-pressed={selected}>
-      {label}
+      {selected && (
+        <motion.span
+          layoutId={pillId}
+          className="tk-chip-pill"
+          aria-hidden
+          transition={reduce ? { duration: 0 } : motionTokens.lift}
+        />
+      )}
+      <span className="relative">{label}</span>
     </button>
   )
 }
@@ -783,9 +1012,11 @@ function StatusMark({ status, title, onCycle }: { status: LaunchTaskStatus; titl
       className="tk-mark press"
       data-status={status}
     >
-      {status === 'complete' && <Check className="h-3 w-3" strokeWidth={3.25} />}
-      {status === 'na' && <Minus className="h-3 w-3" strokeWidth={3.25} />}
-      {status === 'in_progress' && <span className="tk-mark-half" />}
+      <PopSwap id={status}>
+        {status === 'complete' && <Check className="h-3 w-3" strokeWidth={3.25} />}
+        {status === 'na' && <Minus className="h-3 w-3" strokeWidth={3.25} />}
+        {status === 'in_progress' && <span className="tk-mark-half" />}
+      </PopSwap>
     </button>
   )
 }
@@ -978,7 +1209,13 @@ const TaskRow = memo(function TaskRow({
   const assignee = task.assigneeId ? names.get(task.assigneeId) : undefined
 
   return (
-    <div id={`task-row-${task.id}`} className={cn('tk-row', open && 'is-open')} data-status={task.status}>
+    <motion.div
+      id={`task-row-${task.id}`}
+      className={cn('tk-row', open && 'is-open')}
+      data-status={task.status}
+      variants={collapseVariants}
+      {...presenceProps(reduce)}
+    >
       <div className="tk-line">
         <StatusMark
           status={task.status}
@@ -1018,7 +1255,7 @@ const TaskRow = memo(function TaskRow({
           onDeleteComment={onDeleteComment}
         />
       </Expand>
-    </div>
+    </motion.div>
   )
 })
 
@@ -1049,7 +1286,13 @@ const ImportDataRow = memo(function ImportDataRow({
   const noteCount = initial.comments.length + finalTask.comments.length
 
   return (
-    <div id="task-row-import-data" className={cn('tk-row', open && 'is-open')} data-status={rowStatus}>
+    <motion.div
+      id="task-row-import-data"
+      className={cn('tk-row', open && 'is-open')}
+      data-status={rowStatus}
+      variants={collapseVariants}
+      {...presenceProps(reduce)}
+    >
       <div className="tk-line">
         <GroupBadge rollup={rollup} size={20} />
         <button type="button" onClick={() => onToggle('import-data')} aria-expanded={open} className="tk-main">
@@ -1098,7 +1341,7 @@ const ImportDataRow = memo(function ImportDataRow({
           ))}
         </div>
       </Expand>
-    </div>
+    </motion.div>
   )
 })
 
