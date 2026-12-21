@@ -1088,7 +1088,7 @@ function TaskFields({
 
   return (
     <div className="grid gap-2 sm:grid-cols-2">
-      <label className="min-w-0 space-y-1.5">
+      <label className="flex min-w-0 flex-col gap-1.5">
         <SectionLabel>Due</SectionLabel>
         <DatePicker
           aria-label={`Due date for ${task.title}`}
@@ -1098,7 +1098,7 @@ function TaskFields({
           className="h-9"
         />
       </label>
-      <label className="min-w-0 space-y-1.5">
+      <label className="flex min-w-0 flex-col gap-1.5">
         <SectionLabel>Assignee</SectionLabel>
         <Select
           ariaLabel={`Assignee for ${task.title}`}
@@ -1146,7 +1146,7 @@ function TaskDetails({
       <div className="tk-details-grid">
         <div className="min-w-0 space-y-3">
           <TaskFields task={task} profiles={profiles} onUpdate={(patch) => onUpdate(task.id, patch)} />
-          <label className="block space-y-1.5">
+          <label className="flex flex-col gap-1.5">
             <SectionLabel>Guidance</SectionLabel>
             <Textarea
               value={guidance}

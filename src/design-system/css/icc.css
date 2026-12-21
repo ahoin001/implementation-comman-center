@@ -2830,8 +2830,35 @@ button.project-card {
 
 /* Expanded details */
 .tk-details {
-  padding: 4px 18px 16px 52px;
+  padding: 4px 14px 16px 52px;
 }
+
+/* Field labels: one style for every label above a field or column (Due, Assignee, Notes…). */
+.field-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: -0.005em;
+  color: var(--ink-2);
+}
+
+/* Expanded task: the notes column lines up with the fields column.
+   Same top edge, same label-to-field gap, same 40px control height. */
+.tk-details .plan-comment-thread {
+  gap: 6px;
+  padding: 0;
+}
+
+.tk-details .plan-comment-thread > ul:empty { display: none; }
+
+.tk-details .plan-comment-composer {
+  min-height: 40px;
+  padding: 3px 3px 3px 14px;
+  border-radius: 14px;
+}
+
+.tk-details .plan-comment-composer .input { height: 32px; }
 
 .tk-details-label {
   margin: 8px 0 6px;
