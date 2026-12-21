@@ -3252,3 +3252,47 @@ button.project-card {
 :root[data-theme='dark'] .nl-sev button.is-on[data-sev='warning'] { color: #ffcc80; }
 
 .tk-row { scroll-margin: 80px; }
+
+/* Alex view: launch bar under the task groups */
+.tk-launch {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px dashed var(--line);
+  background: var(--color-field);
+}
+.tk-launch[data-state='ready'] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--st-complete) 45%, transparent);
+  background: var(--st-complete-wash);
+}
+.tk-launch[data-state='launched'] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--st-complete) 30%, transparent);
+}
+.tk-launch-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 999px;
+  color: var(--ink-3);
+  background: color-mix(in srgb, var(--ink-3) 12%, transparent);
+}
+.tk-launch:not([data-state='waiting']) .tk-launch-icon {
+  color: #fff;
+  background: var(--st-complete);
+}
+.tk-launch-title { font-weight: 600; font-size: 0.9rem; }
+.tk-launch-sub { margin-top: 2px; font-size: 0.8rem; color: var(--ink-3); }
+.tk-launch-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+.tk-launch-link:hover { color: var(--ink); }

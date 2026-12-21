@@ -190,6 +190,37 @@ export function isLaunchTracked(status: LaunchTaskStatus): boolean {
   return status !== 'as_needed'
 }
 
+export interface AlexLaunchReadiness {
+  /** The go-live task that records the launch. */
+  launchTask?: { id: string; status: LaunchTaskStatus }
+  /** Alex tasks still open, not counting the launch task itself. */
+  remaining: { id: string; title: string }[]
+  total: number
+  ready: boolean
+  launched: boolean
+}
+
+/**
+ * Can the project be marked launched from the Alex view? Every Alex task other
+ * than the launch itself has to be Complete or N/A. As needed tasks don't count.
+ */
+export function alexLaunchReadiness(
+  tasks: { id: string; key: string; title: string; party: LaunchParty; groupKey: string; status: LaunchTaskStatus; legacy?: boolean }[]
+): AlexLaunchReadiness {
+  const launchTask = careerCenterLaunchTask(tasks)
+  const gating = tasks.filter(
+    (task) => !task.legacy && task.key !== CAREER_CENTER_LAUNCH_KEY && isAlexTask(task) && isLaunchTracked(task.status)
+  )
+  const remaining = gating.filter((task) => !isLaunchDone(task.status)).map(({ id, title }) => ({ id, title }))
+  return {
+    launchTask,
+    remaining,
+    total: gating.length,
+    ready: Boolean(launchTask) && remaining.length === 0,
+    launched: launchTask?.status === 'complete',
+  }
+}
+
 const CLIENT_SENDS = /\bclients?\b(?:\s+\w+){0,2}\s+sends?\b/i
 const WEB_SCRIBBLE_DOES =
   /\b(?:web scribble|ws)\s+(?:does|do|will|imports?|configures?|proposes?|runs?|coordinates?|creates?|conducts?|provides?|sets?\s+up|reviews?|launches?|handles?|completes?|walks?\s+through)\b/i
