@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { format, isBefore, parseISO, startOfDay } from 'date-fns'
-import { ArrowUp, Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Rocket, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 import { getActorEmail } from '@/lib/session'
 import type { LaunchTask, Profile, Project } from '@/types'
@@ -11,6 +11,7 @@ import {
   LAUNCH_PARTY_LABELS,
   LAUNCH_PHASES,
   LAUNCH_STATUS_LABELS,
+  alexLaunchReadiness,
   isAlexTask,
   isLaunchDone,
   taskMatchesOwner,
@@ -35,6 +36,7 @@ import {
   sizeTransition,
   useArrivedByTransition,
 } from '@/components/ui/Motion'
+import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Panel } from '@/components/ui/Panel'
 import { SectionLabel } from '@/components/ui/SectionLabel'
@@ -461,6 +463,16 @@ export function LaunchBoard({
           </AnimatePresence>
         </div>
       ) : null}
+
+      {layout === 'alex' && (
+        <AlexLaunchBar
+          tasks={tasks}
+          onOpenTask={(taskId) => openTaskRef.current(taskId)}
+          onSetLaunched={(launchTaskId, launched) =>
+            onUpdateTask(launchTaskId, { status: launched ? 'complete' : 'not_started' })
+          }
+        />
+      )}
 
       <Collapse show={visible.length === 0} enterOnMount>
         <p className="px-2 py-8 text-center text-sm text-[var(--color-muted-foreground)]">
@@ -1350,5 +1362,66 @@ function PartyChip({ party }: { party: LaunchParty }) {
     <span className="tk-party" data-party={party}>
       {LAUNCH_PARTY_LABELS[party]}
     </span>
+  )
+}
+
+/** Bottom of the Alex view: mark the project launched once every Alex task is done. */
+function AlexLaunchBar({
+  tasks,
+  onOpenTask,
+  onSetLaunched,
+}: {
+  tasks: LaunchTask[]
+  onOpenTask: (taskId: string) => void
+  onSetLaunched: (launchTaskId: string, launched: boolean) => void
+}) {
+  const { launchTask, remaining, total, ready, launched } = alexLaunchReadiness(tasks)
+  if (!launchTask) return null
+  const state = launched ? 'launched' : ready ? 'ready' : 'waiting'
+  const preview = remaining.slice(0, 3)
+
+  return (
+    <section className="tk-launch" data-state={state} aria-label="Launch">
+      <span className="tk-launch-icon" aria-hidden>
+        {launched ? <Check className="h-4 w-4" strokeWidth={2.5} /> : <Rocket className="h-4 w-4" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="tk-launch-title">
+          {launched
+            ? 'Launched'
+            : ready
+              ? 'All your tasks are done'
+              : `${remaining.length} of ${total} tasks left before launch`}
+        </p>
+        <p className="tk-launch-sub">
+          {launched ? (
+            'The career center is live. Undo if this was marked by mistake.'
+          ) : ready ? (
+            'Mark the project launched when the career center is live.'
+          ) : (
+            <>
+              {preview.map((task, index) => (
+                <span key={task.id}>
+                  {index > 0 && ', '}
+                  <button type="button" className="tk-launch-link" onClick={() => onOpenTask(task.id)}>
+                    {task.title}
+                  </button>
+                </span>
+              ))}
+              {remaining.length > preview.length && ` and ${remaining.length - preview.length} more`}
+            </>
+          )}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant={launched ? 'ghost' : 'default'}
+        disabled={!launched && !ready}
+        title={!launched && !ready ? 'Finish or mark N/A the tasks above first' : undefined}
+        onClick={() => onSetLaunched(launchTask.id, !launched)}
+      >
+        {launched ? 'Undo launch' : 'Mark launched'}
+      </Button>
+    </section>
   )
 }
