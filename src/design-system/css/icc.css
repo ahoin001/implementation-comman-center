@@ -2412,7 +2412,118 @@ button.project-card {
   gap: 10px 20px;
 }
 
-.tk-anchor { scroll-margin-top: 16px; }
+.tk-anchor { scroll-margin-top: 76px; }
+
+/* Sticky task navigator. The dock takes no space; the bar floats over the board. */
+.tk-jump-sentinel { height: 0; margin: 0 !important; }
+
+.tk-jump-dock {
+  position: sticky;
+  top: 12px;
+  z-index: 30;
+  height: 0;
+  margin: 0 !important;
+}
+
+.tk-jump {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: inset 0 1px 0 var(--hair), 0 12px 32px rgba(15, 18, 24, 0.12);
+}
+
+.tk-jump-chips {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 6px;
+  mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 28px), transparent);
+}
+
+.tk-jump-chips::-webkit-scrollbar { display: none; }
+
+.tk-jump-chip {
+  position: relative;
+  flex: none;
+  height: 32px;
+  padding: 0 11px 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color var(--dur-color) var(--ease), background var(--dur-color) var(--ease);
+}
+
+.tk-jump-chip:hover { background: var(--surface-2); color: var(--ink); }
+.tk-jump-chip.is-on { color: var(--ink); background: transparent; }
+.tk-jump-chip[data-state='done']:not(.is-on) { color: var(--ink-3); }
+
+.tk-jump-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(15, 18, 24, 0.08);
+}
+
+.tk-jump-chip-in {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.tk-jump-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-jump-label {
+  flex: 1;
+  padding-left: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.tk-jump-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 1px solid var(--line-soft);
+  border-radius: 0 12px 12px 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color var(--dur-color) var(--ease), background var(--dur-color) var(--ease);
+}
+
+.tk-jump-top:hover { color: var(--ink); background: var(--surface-2); }
 
 /* Group list. Flex gap, not margins, so a group leaving pops out and the rest slide up. */
 .tk-groups {

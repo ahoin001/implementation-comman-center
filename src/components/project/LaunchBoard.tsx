@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { format, isBefore, parseISO, startOfDay } from 'date-fns'
-import { Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Minus, MessageSquarePlus, Search, SlidersHorizontal } from 'lucide-react'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 import { getActorEmail } from '@/lib/session'
 import type { LaunchTask, Profile, Project } from '@/types'
@@ -379,6 +379,12 @@ export function LaunchBoard({
         </Collapse>
       </Panel>
 
+      <TaskJumpBar
+        groups={layout === 'plan' ? [] : shownGroups}
+        onJump={jumpToGroup}
+        reduce={Boolean(reduceMotion)}
+      />
+
       <div className={boardVt ? 'vt-launch-board' : undefined}>
       {layout === 'plan' && shownGroups.length > 0 ? (
         <LaunchPlanSheet
@@ -479,6 +485,150 @@ export function LaunchBoard({
         </details>
       )}
     </section>
+  )
+}
+
+function scroller(): HTMLElement | null {
+  const main = document.querySelector('main.main')
+  return main instanceof HTMLElement ? main : null
+}
+
+/** Groups in view need at least this many before the jump bar earns its space. */
+const JUMP_BAR_MIN_GROUPS = 3
+
+/**
+ * Sticky navigator for long boards. Appears once the board header scrolls away: one chip per
+ * group (badge + count) that jumps to it, the group you are reading highlighted, and a way
+ * back to the top of the page.
+ */
+function TaskJumpBar({
+  groups,
+  onJump,
+  reduce,
+}: {
+  groups: { group: { key: string; title: string }; rollup: GroupRollup }[]
+  onJump: (key: string) => void
+  reduce: boolean
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const [show, setShow] = useState(false)
+  const [active, setActive] = useState<string | null>(null)
+  const pillId = useId()
+  const keys = groups.map(({ group }) => group.key).join('|')
+
+  // Show once the header (everything above this sentinel) has left the top of the scroller,
+  // and spy which group sits under the bar.
+  useEffect(() => {
+    const main = scroller()
+    const sentinel = sentinelRef.current
+    if (!main || !sentinel) return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const top = main.getBoundingClientRect().top
+      const board = sentinel.closest('.tk-board')
+      const boardBottom = board?.getBoundingClientRect().bottom ?? Infinity
+      setShow(sentinel.getBoundingClientRect().top < top + 8 && boardBottom > top + 160)
+      const line = top + 120
+      let current: string | null = null
+      for (const key of keys ? keys.split('|') : []) {
+        const el = document.getElementById(`task-group-${key}`)
+        if (el && el.getBoundingClientRect().top <= line) current = key
+      }
+      setActive(current)
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    measure()
+    main.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      main.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [keys])
+
+  // Keep the highlighted chip visible inside the bar's own horizontal scroll.
+  useEffect(() => {
+    const row = chipsRef.current
+    if (!row || !active) return
+    const chip = row.querySelector<HTMLElement>(`[data-key="${active}"]`)
+    if (!chip) return
+    const left = chip.offsetLeft - row.offsetLeft
+    if (left < row.scrollLeft || left + chip.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollTo({ left: Math.max(0, left - 24), behavior: reduce ? 'auto' : 'smooth' })
+    }
+  }, [active, reduce, show])
+
+  const toTop = () => scroller()?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+  const enough = groups.length >= JUMP_BAR_MIN_GROUPS
+
+  return (
+    <>
+      <div ref={sentinelRef} aria-hidden className="tk-jump-sentinel" />
+      <div className="tk-jump-dock">
+        <AnimatePresence>
+          {show && (
+            <motion.nav
+              key="jump"
+              className="tk-jump"
+              aria-label="Jump to a task group"
+              initial={reduce ? false : { opacity: 0, y: -14, filter: 'blur(6px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
+              exit={reduce ? undefined : { opacity: 0, y: -10, filter: 'blur(4px)' }}
+              transition={reduce ? { duration: 0 } : { duration: 0.32, ease }}
+            >
+              {enough ? (
+                <div ref={chipsRef} className="tk-jump-chips">
+                  {groups.map(({ group, rollup }) => {
+                    const on = active === group.key
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        data-key={group.key}
+                        data-state={rollup.state}
+                        className={cn('tk-jump-chip', on && 'is-on')}
+                        aria-current={on ? 'true' : undefined}
+                        onClick={() => onJump(group.key)}
+                        title={`${group.title}: ${GROUP_STATE_LABELS[rollup.state]}`}
+                      >
+                        {on && (
+                          <motion.span
+                            layoutId={pillId}
+                            className="tk-jump-pill"
+                            aria-hidden
+                            transition={reduce ? { duration: 0 } : motionTokens.lift}
+                          />
+                        )}
+                        <span className="tk-jump-chip-in">
+                          <GroupBadge rollup={rollup} size={14} />
+                          <span className="tk-jump-title">{group.title}</span>
+                          {rollup.state !== 'done' && rollup.state !== 'optional' && (
+                            <span className="tk-jump-count">
+                              {rollup.done}/{rollup.total}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <span className="tk-jump-label">Tasks</span>
+              )}
+              <button type="button" className="tk-jump-top" onClick={toTop} title="Back to top of the page">
+                <ArrowUp className="h-3.5 w-3.5" />
+                Top
+              </button>
+            </motion.nav>
+          )}
+        </AnimatePresence>
+      </div>
+    </>
   )
 }
 
