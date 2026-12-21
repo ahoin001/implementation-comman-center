@@ -2380,7 +2380,19 @@ button.project-card {
 .tk-phase-chip:hover,
 .tk-link-btn:hover { background: var(--surface-2); color: var(--ink); }
 
-.tk-phase-chip.is-on,
+.tk-phase-chip { position: relative; }
+.tk-phase-chip.is-on { color: var(--ink); }
+.tk-phase-chip.is-on:hover { background: transparent; }
+
+/* Selected phase: one pill that slides between chips (layoutId in LaunchBoard). */
+.tk-chip-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(15, 18, 24, 0.05);
+}
+
 .tk-link-btn.is-on {
   background: var(--surface);
   color: var(--ink);
@@ -2401,6 +2413,21 @@ button.project-card {
 }
 
 .tk-anchor { scroll-margin-top: 16px; }
+
+/* Group list. Flex gap, not margins, so a group leaving pops out and the rest slide up. */
+.tk-groups {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tg-map { position: relative; }
+.tg-tile-slot { display: flex; min-width: 0; }
+.tg-tile-slot > .tg-tile { flex: 1; }
+
+.tg-ring-progress,
+.tg-ring-done { transition: stroke-dasharray 0.45s var(--ease); }
 
 /* Group panel */
 .tg-panel {
@@ -2722,6 +2749,8 @@ button.project-card {
 @media (prefers-reduced-motion: reduce) {
   .tg-tile,
   .tk-mark,
+  .tg-ring-progress,
+  .tg-ring-done,
   .tk-tally-bar i { transition: none; }
   .tg-tile:hover { transform: none; }
 }
@@ -2928,16 +2957,21 @@ button.project-card {
   cursor: pointer;
 }
 
-.nl-filter button.is-on {
+.nl-filter button { position: relative; }
+.nl-filter button.is-on { color: var(--ink); }
+
+.nl-filter-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
   background: var(--surface);
-  color: var(--ink);
   box-shadow: 0 1px 2px rgba(15, 18, 24, 0.08);
 }
 
 .nl-timeline {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
   max-height: 520px;
   overflow-y: auto;
   margin-right: -6px;

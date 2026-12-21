@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/utils'
+import { Collapse, ListItem } from '@/components/ui/Motion'
 import { runSharedElementTransition } from '@/lib/viewTransition'
 
 const spring = { type: 'spring' as const, bounce: 0, duration: 0.35 }
-const ease = [0.2, 0.8, 0.2, 1] as const
 
 function formatWhen(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -86,24 +86,16 @@ export function TaskCommentThread({
       {!collapsible && (
         <p className="text-[11px] font-semibold tracking-[-0.01em] text-[var(--ink-2)]">{label}</p>
       )}
-      {comments.length === 0 && !collapsible && (
-        <p className="text-xs text-[var(--ink-3)]">No comments yet. Leave a note for the next person.</p>
-      )}
-      <ul className="space-y-2">
+      <Collapse show={comments.length === 0 && !collapsible} className="-mb-2.5">
+        <p className="pb-2.5 text-xs text-[var(--ink-3)]">No comments yet. Leave a note for the next person.</p>
+      </Collapse>
+      <ul className={cn(comments.length > 0 && '-mb-2')}>
         <AnimatePresence initial={false}>
           {comments.map((comment) => {
             const name = names.get(comment.userId) ?? 'Teammate'
             const mine = comment.userId === currentUserId
             return (
-              <motion.li
-                key={comment.id}
-                layout={!reduce}
-                initial={reduce ? false : { opacity: 0, transform: 'translateY(8px)' }}
-                animate={{ opacity: 1, transform: 'none' }}
-                exit={reduce ? undefined : { opacity: 0, transform: 'translateY(-6px)' }}
-                transition={{ duration: 0.2, ease }}
-                className={cn('flex', mine ? 'justify-end' : 'justify-start')}
-              >
+              <ListItem key={comment.id} gapClassName={cn('flex pb-2', mine ? 'justify-end' : 'justify-start')}>
                 <CommentCard
                   comment={comment}
                   name={name}
@@ -129,7 +121,7 @@ export function TaskCommentThread({
                     setConfirmId(null)
                   }}
                 />
-              </motion.li>
+              </ListItem>
             )
           })}
         </AnimatePresence>

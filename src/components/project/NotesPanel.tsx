@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Check, Pencil, Pin, Trash2, X } from 'lucide-react'
 import {
   differenceInCalendarDays,
@@ -14,6 +15,8 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
 import { cn } from '@/lib/utils'
+import { motion as motionTokens } from '@/lib/motion'
+import { Collapse, ListItem } from '@/components/ui/Motion'
 
 /**
  * Notes is the catch-up log for a project. It answers "what happened and what do I
@@ -127,6 +130,8 @@ export function NotesPanel({
   const [draft, setDraft] = useState('')
   const [draftSeverity, setDraftSeverity] = useState<NoteSeverity>('info')
   const [filter, setFilter] = useState<LogFilter>('all')
+  const filterPillId = useId()
+  const reduce = useReducedMotion()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [editSeverity, setEditSeverity] = useState<NoteSeverity>('info')
@@ -249,30 +254,33 @@ export function NotesPanel({
           style={{ minHeight: 60 }}
           aria-label="Add a project note"
         />
-        {draft.trim() && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <Collapse show={Boolean(draft.trim())} className="-mt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <SeverityPicker value={draftSeverity} onChange={setDraftSeverity} />
             <Button size="sm" onClick={handleAdd}>
               Add note
             </Button>
           </div>
-        )}
+        </Collapse>
       </div>
 
-      {keepInMind.length > 0 && (
-        <section className="nl-keep" aria-label="Keep in mind">
+      <Collapse show={keepInMind.length > 0} className="-mt-3.5">
+        <section className="nl-keep pt-3.5" aria-label="Keep in mind">
           <p className="nl-section">Keep in mind</p>
-          <ul className="space-y-2">
-            {keepInMind.map((note) => (
-              <li key={note.id}>
-                <NoteEntry {...noteProps(note)} isNew={isNew({ kind: 'note', id: note.id, at: note.createdAt, note })} pinnedCard />
-              </li>
-            ))}
+          <ul className="-mb-2">
+            <AnimatePresence initial={false}>
+              {keepInMind.map((note) => (
+                <ListItem key={note.id} gapClassName="pb-2">
+                  <NoteEntry {...noteProps(note)} isNew={isNew({ kind: 'note', id: note.id, at: note.createdAt, note })} pinnedCard />
+                </ListItem>
+              ))}
+            </AnimatePresence>
           </ul>
         </section>
-      )}
+      </Collapse>
 
-      {items.length > 0 && (
+      <Collapse show={items.length > 0} className="-mt-3.5 self-start">
+        <div className="pt-3.5">
         <div className="nl-filter" role="tablist" aria-label="Which notes">
           {(
             [
@@ -289,31 +297,44 @@ export function NotesPanel({
               className={cn(filter === id && 'is-on')}
               onClick={() => setFilter(id)}
             >
-              {label}
+              {filter === id && (
+                <motion.span
+                  layoutId={filterPillId}
+                  className="nl-filter-pill"
+                  aria-hidden
+                  transition={reduce ? { duration: 0 } : motionTokens.lift}
+                />
+              )}
+              <span className="relative">{label}</span>
             </button>
           ))}
         </div>
-      )}
+        </div>
+      </Collapse>
 
       <div className="nl-timeline">
-        {items.length === 0 && (
-          <p className="nl-empty">
+        <Collapse show={items.length === 0}>
+          <p className="nl-empty pb-3.5">
             Nothing logged yet. Add what you learn on calls, decisions the client makes, and what to do next.
             Notes on tasks show up here too.
           </p>
-        )}
-        {items.length > 0 && shown.length === 0 && <p className="nl-empty">Nothing here yet.</p>}
+        </Collapse>
+        <Collapse show={items.length > 0 && shown.length === 0}>
+          <p className="nl-empty pb-3.5">Nothing here yet.</p>
+        </Collapse>
+        <AnimatePresence initial={false}>
         {days.map((day) => (
-          <section key={day.label} className="nl-day">
+          <ListItem as="section" key={day.label} className="nl-day" gapClassName="pb-3.5">
             <p className="nl-day-label">{day.label}</p>
-            <ul className="space-y-1.5">
-              {day.items.map((item) =>
+            <ul className="-mb-1.5">
+              <AnimatePresence initial={false}>
+              {day.items.map((item, index) =>
                 item.kind === 'note' ? (
-                  <li key={item.id}>
+                  <ListItem key={item.id} index={index} gapClassName="pb-1.5">
                     <NoteEntry {...noteProps(item.note)} isNew={isNew(item)} />
-                  </li>
+                  </ListItem>
                 ) : (
-                  <li key={item.id}>
+                  <ListItem key={item.id} index={index} gapClassName="pb-1.5">
                     <div className={cn('nl-item is-task', isNew(item) && 'is-new')}>
                       <button
                         type="button"
@@ -328,12 +349,14 @@ export function NotesPanel({
                         {names.get(item.userId) ?? 'Teammate'} · {whenLabel(item.at)}
                       </p>
                     </div>
-                  </li>
+                  </ListItem>
                 )
               )}
+              </AnimatePresence>
             </ul>
-          </section>
+          </ListItem>
         ))}
+        </AnimatePresence>
       </div>
     </Card>
   )
